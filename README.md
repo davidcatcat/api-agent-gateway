@@ -4,7 +4,7 @@ A standalone tool that runs a bounded agent loop against an API-only chat model
 inside one Git working directory. File tools are confined to declared paths.
 Python 3.11 or newer, standard library only. MIT licence.
 
-**Status: no release yet.** What works today and what does not:
+**Supported formats and limitations**
 
 - The gateway supports OpenAI-compatible Chat Completions with tool calls
   (`openai-chat-tools`), Anthropic Messages (`anthropic-messages`) and
@@ -23,7 +23,25 @@ is background; where it differs, this page is current.
 
 ## Install and test
 
-From a checkout:
+For published versions, open **Releases** on this repository's GitHub page.
+If the version you want has a wheel (`.whl`), download it. In the download
+directory, calculate its SHA-256 using the actual filename in place of
+`package.whl`:
+
+```sh
+shasum -a 256 package.whl
+```
+
+On Linux you can also use `sha256sum package.whl`. Compare the full digest
+with the SHA-256 published for that exact file on the release page. Only
+install the wheel if the two match, again using the actual filename:
+
+```sh
+python -m pip install ./package.whl
+gw-agent --version
+```
+
+To install from a checkout, run these commands at the repository root:
 
 ```sh
 python -m pip install .
@@ -58,11 +76,8 @@ stdout is not part of the contract. `sessions` and `end` print one JSON object.
 
 ## Quickstart (install, setup, authorize, run)
 
-1. **Install:**
-
-   ```sh
-   python -m pip install .
-   ```
+1. **Install** from a published wheel or a checkout as described in
+   [Install and test](#install-and-test).
 
 2. **Setup a profile:**
 
