@@ -63,3 +63,19 @@ jobs:
           diff -r --exclude __pycache__ api_agent_gateway "$installed"
       - name: Checksum
         run: cd "$RUNNER_TEMP/dist" && sha256sum *.whl
+
+  # One result for merge rules: success only when every job above succeeded.
+  check:
+    name: check
+    if: always()
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          TEST: ${{ needs.test.result }}
+          PACKAGE: ${{ needs.package.result }}
+        run: |
+          echo "test: $TEST, package: $PACKAGE"
+          test "$TEST" = success && test "$PACKAGE" = success
