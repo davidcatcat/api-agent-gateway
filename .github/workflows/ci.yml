@@ -35,11 +35,11 @@ jobs:
       - name: Offline tests
         run: python -B -m unittest discover -s tests -v
 
-  # Both versions on one machine: GitHub often has no second macOS runner free,
-  # and a job that waits too long is cancelled before any test starts.
+  # One Intel machine for both versions: GitHub often has no ARM macOS runner
+  # free and then cancels the job before any test starts.
   test-macos:
     name: test (macOS, 3.11 and 3.14)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
