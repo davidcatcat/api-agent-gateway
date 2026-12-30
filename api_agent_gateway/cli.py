@@ -58,7 +58,7 @@ def _parser() -> argparse.ArgumentParser:
         common(p)
     p = sub.add_parser('setup')
     p.add_argument('--profile')
-    p.add_argument('--adapter', help='openai-chat-tools (default) or anthropic-messages')
+    p.add_argument('--adapter', help='openai-chat-tools (default), anthropic-messages or gemini-generate-content')
     p.add_argument('--base-url')
     p.add_argument('--model')
     auth_group = p.add_mutually_exclusive_group()
@@ -313,6 +313,9 @@ class Invocation:
             api_key = self.env.get(profile.auth_env)
             if not api_key:
                 raise Refusal(MODEL_ERROR, 'AUTH_ENV_MISSING')
+            if profile.adapter == 'gemini-generate-content' and (
+                    api_key in profile.model or api_key in profile.base_url):
+                raise Refusal(POLICY_REFUSED, 'PROFILE_INVALID')
         adapter = make_adapter(profile, api_key)
         screener = Screener([api_key] if api_key else [])
         if meta is None:
