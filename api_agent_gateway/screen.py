@@ -19,25 +19,29 @@ _PRIVATE_KEY_END = re.compile(_PEM_END)
 # Bare PEM/OpenSSH body lines (ranged reads can start mid-key): a whole line of
 # 60+ base64 characters mixing upper case, lower case and digits.
 _B64_LINE = re.compile(r'(?m)^[ \t]*(?=[A-Za-z0-9+/=]*[A-Z])(?=[A-Za-z0-9+/=]*[a-z])'
-                       r'(?=[A-Za-z0-9+/=]*[0-9])[A-Za-z0-9+/]{60,}={0,2}[ \t]*$')
+                       r'(?=[A-Za-z0-9+/=]*[0-9])[A-Za-z0-9+/]{60,}={0,2}[ \t]*(?=\r?$)')
 _TOKENS = re.compile(
-    r'\bAKIA[A-Z0-9]{16}\b|\bsk-[A-Za-z0-9_-]{12,}|'
+    r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bsk-[A-Za-z0-9_-]{12,}|'
     r'\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}|'
-    r'\bxox[abprs]-[A-Za-z0-9-]{20,}|'
-    r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}',
+    r'\bxox[abprs]-[A-Za-z0-9-]{20,}',
     re.IGNORECASE,
 )
+# Consume the first segment even when the tail fails. Every later start
+# inside it shares the same dots and has fewer characters before them.
+# Each segment is scanned at most as a first, second and third segment.
+_JWT = r'\beyJ[A-Za-z0-9_-]{8,}+(?P<tail>\.[A-Za-z0-9_-]{8,}+\.[A-Za-z0-9_-]{8,}+)?'
+_CANDIDATES = re.compile(_TOKENS.pattern + r'|(?P<jwt>' + _JWT + ')', re.IGNORECASE)
 _AUTH_VALUE = re.compile(r'\b(bearer|basic)(\s+)(?!\[REDACTED)([A-Za-z0-9._~+/-]{8,}={0,2})', re.IGNORECASE)
 # Quoted literal values assigned to credential-like names (code-friendly: calls
 # such as ``token = get_token()`` are left alone).
 _ASSIGNMENT = re.compile(
-    r'(["\']?\b(?:api[_-]?key|apikey|password|passwd|token|secret|access[_-]?token|'
+    r'(["\']?\b\w*(?:api[_-]?key|apikey|password|passwd|token|secret|access[_-]?token|'
     r'auth[_-]?token|client[_-]?secret|private[_-]?key|aws_secret_access_key)["\']?\s*[:=]\s*)'
     r'("[^"\n]{8,}"|\'[^\'\n]{8,}\')',
     re.IGNORECASE,
 )
-# High-confidence shapes for the residual check on the serialized request.
-_RESIDUAL = re.compile(_PEM + r'|' + _TOKENS.pattern, re.IGNORECASE)
+# A PEM header can overlap the end of an incomplete JWT candidate.
+_PRIVATE_KEY_BEGIN = re.compile(_PEM, re.IGNORECASE)
 
 
 class Screener:
@@ -60,14 +64,22 @@ class Screener:
         count += n
         value, n = _B64_LINE.subn(PLACEHOLDER, value)
         count += n
-        value, n = _TOKENS.subn(PLACEHOLDER, value)
-        count += n
+
+        def _token(m: re.Match[str]) -> str:
+            nonlocal count
+            if m.start('jwt') >= 0 and m.start('tail') < 0:
+                # An incomplete JWT segment can still contain other tokens.
+                screened, n = _TOKENS.subn(PLACEHOLDER, m.group())
+                count += n
+                return screened
+            count += 1
+            return PLACEHOLDER
+
+        value = _CANDIDATES.sub(_token, value)
         value, n = _AUTH_VALUE.subn(lambda m: m.group(1) + m.group(2) + PLACEHOLDER, value)
         count += n
 
         def _assign(m: re.Match[str]) -> str:
-            if PLACEHOLDER in m.group(2):
-                return m.group(0)
             q = m.group(2)[0]
             return m.group(1) + q + PLACEHOLDER + q
 
@@ -100,6 +112,9 @@ class Screener:
 
     def residual(self, serialized: str) -> bool:
         """True if a high-confidence credential shape or literal survived."""
-        if _RESIDUAL.search(serialized):
+        if _PRIVATE_KEY_BEGIN.search(serialized):
             return True
+        for match in _CANDIDATES.finditer(serialized):
+            if match.start('jwt') < 0 or match.start('tail') >= 0 or _TOKENS.search(match.group()):
+                return True
         return any(lit in serialized for lit in self._literals)

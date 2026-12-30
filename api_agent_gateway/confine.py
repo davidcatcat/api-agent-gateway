@@ -347,14 +347,13 @@ class Workspace:
                 return
             text = data.decode('utf-8', errors='replace')
             for number, line in enumerate(text.splitlines(), 1):
+                if screen_line is not None:
+                    line = screen_line(line)
                 hay = line.lower() if ignore_case else line
                 if needle in hay:
                     if len(results) >= max_results:
                         state['truncated'] = True
                         return
-                    # Match the original line, then screen before clipping any evidence.
-                    if screen_line is not None:
-                        line = screen_line(line)
                     results.append({'path': child, 'line': number, 'text': line[:line_chars]})
 
         def scan_dir(dir_fd: int, drel: str, depth: int) -> None:
@@ -385,24 +384,27 @@ class Workspace:
                 elif stat.S_ISREG(st.st_mode) and self.scope.can_read(child):
                     scan_file(dir_fd, name, child)
 
-        if rel and self.scope.can_read(rel):
-            parts = rel.split('/')
+        if not self.scope.can_list(rel):
+            raise ConfinementError('OUT_OF_SCOPE_READ', 'path is outside the declared scope')
+        # A descendant of a declared subtree can be either a directory or a file.
+        parts = rel.split('/') if rel else []
+        try:
+            fd, chain = self._walk(parts)
+        except ConfinementError as exc:
+            if exc.code != 'NOT_A_DIRECTORY' or not rel or not self.scope.can_read(rel):
+                raise
             parent_fd, chain = self._walk(parts[:-1])
             try:
                 scan_file(parent_fd, parts[-1], rel)
                 self._verify(parts[:-1], chain)
             finally:
                 os.close(parent_fd)
-        elif self.scope.can_list(rel):
-            parts = rel.split('/') if rel else []
-            fd, chain = self._walk(parts)
+        else:
             try:
                 scan_dir(fd, rel, 0)
                 self._verify(parts, chain)
             finally:
                 os.close(fd)
-        else:
-            raise ConfinementError('OUT_OF_SCOPE_READ', 'path is outside the declared scope')
         return results, state['truncated']
 
     # -- write operation -----------------------------------------------------
