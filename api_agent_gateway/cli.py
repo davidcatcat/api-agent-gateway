@@ -13,7 +13,7 @@ import sys
 import time
 from typing import Callable, Mapping, Optional
 
-from . import __version__, authorize
+from . import __version__, authorize, profile_setup
 from .adapters import make_adapter
 from .agent import AgentLoop, add_resume_round, new_history
 from .audit import AuditError, AuditLog, is_int, sha256_hex
@@ -56,6 +56,19 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument('--result-file', required=True)
         p.add_argument('--audit-file', required=True)
         common(p)
+    p = sub.add_parser('setup')
+    p.add_argument('--profile')
+    p.add_argument('--adapter')
+    p.add_argument('--base-url')
+    p.add_argument('--model')
+    auth_group = p.add_mutually_exclusive_group()
+    auth_group.add_argument('--auth-env')
+    auth_group.add_argument('--no-auth-env', action='store_true')
+    p.add_argument('--context-cap-tokens', type=int)
+    p.add_argument('--max-output-tokens', type=int)
+    p.add_argument('--allowed-data-classes', action='append')
+    p.add_argument('--replace', action='store_true')
+    common(p)
     p = sub.add_parser('authorize')
     p.add_argument('--authorization-file', required=True)
     p.add_argument('--profile', required=True)
@@ -363,6 +376,10 @@ def main(argv: Optional[list[str]] = None, *, env: Optional[Mapping[str, str]] =
         args = _parser().parse_args(argv)
     except SystemExit as exc:
         return EXIT_USAGE if exc.code else 0
+    if args.command == 'setup':
+        return profile_setup.run_setup(
+            args, env, check_private_file=_check_private_file, default_state_dir=_default_state_dir
+        )
     if args.command == 'authorize':
         return authorize.run_authorize(
             args, env, clock, check_private_file=_check_private_file, default_state_dir=_default_state_dir
