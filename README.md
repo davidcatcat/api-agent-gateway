@@ -247,6 +247,40 @@ Enabled invocations list screened command strings in start order in
 - **Timeout:** `timeout_seconds` is a total deadline per call, including a
   slowly dripping response.
 
+### Local Ollama without an API key
+
+This setup has not yet been tried with a real Ollama server. With Ollama
+running on the same computer, replace `local-model` with the name of an
+installed model that supports tool calls.
+
+Set the context size in the Ollama model itself. The OpenAI-compatible
+`/v1` endpoint cannot set it. This example assumes at least 32768 tokens.
+Keep `context_cap_tokens` at or below the model's configured context size
+or Ollama may cut off the start of the conversation.
+
+```sh
+gw-agent setup --profile ollama --adapter openai-chat-tools \
+  --base-url http://127.0.0.1:11434/v1 --model local-model --no-auth-env \
+  --context-cap-tokens 32768 --max-output-tokens 4096 \
+  --allowed-data-classes synthetic
+```
+
+In a new profiles file, this creates the following profile.
+
+```json
+{"schema_version": 1, "profiles": {"ollama": {
+  "adapter": "openai-chat-tools", "base_url": "http://127.0.0.1:11434/v1",
+  "model": "local-model", "auth_env": null,
+  "context_cap_tokens": 32768, "max_output_tokens": 4096,
+  "allowed_data_classes": ["synthetic"], "session_expiry_hours": 72,
+  "timeout_seconds": 120, "tool_choice": "auto", "max_length_retries": 2,
+  "request_extra": {}}}}
+```
+
+Ollama's documentation lists `tool_choice` as unsupported. Leave it at
+`auto` and do not rely on `required` to force a tool call. Use
+`--profile ollama` for both `authorize` and `run` in the quickstart.
+
 ## result.json and exit codes
 
 `result.json` is created with `O_EXCL`, mode 0600, outside the workdir. It
