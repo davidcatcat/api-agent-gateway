@@ -30,9 +30,26 @@ _INTERPRETER = re.compile(r'(python|pypy)(\d+(\.\d+)*)?[dmu]?(\.exe)?')
 _PYTEST_PROGRAM = re.compile(r'(py\.test|pytest)(-?\d+(\.\d+)*)?')
 _COVERAGE_PROGRAM = re.compile(r'coverage(\d+(\.\d+)*)?')
 _TEST_FILE = re.compile(r'(test_[^/]*|[^/]*_test|tests?)\.py')
-_TEST_IMPORT = re.compile(
-    r'(^|[\s;:(])(import\s+[\w.,\s]*?\b(unittest|pytest)\b|from\s+(unittest|pytest)\b)'
-    r'|(__import__|import_module)\(\s*[\'"](unittest|pytest)\b')
+_TEST_IMPORT_CALL = re.compile(
+    r'(?:^|[\s;:(])from\s+(?:unittest|pytest)\b'
+    r'|(?:__import__|import_module)\(\s*[\'"](?:unittest|pytest)\b')
+_IMPORT_START = re.compile(r'(?:^|[\s;:(])import\s+')
+_IMPORT_TAIL = re.compile(r'[\w.,\s]+')
+_TEST_MODULE_WORD = re.compile(r'\b(?:unittest|pytest)\b')
+
+
+def _has_test_import(text: str) -> bool:
+    """True when Python source text imports unittest or pytest."""
+    if _TEST_IMPORT_CALL.search(text) is not None:
+        return True
+    pos = 0
+    while (match := _IMPORT_START.search(text, pos)) is not None:
+        tail = _IMPORT_TAIL.match(text, match.end())
+        end = tail.end() if tail is not None else match.end()
+        if _TEST_MODULE_WORD.search(text, match.end(), end) is not None:
+            return True
+        pos = end
+    return False
 _SHELLS = frozenset(('sh', 'bash', 'dash', 'zsh', 'ksh', 'ash'))
 _KEYWORDS = frozenset(('!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', 'time', '{', '}'))
 _ASSIGNMENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*=.*', re.S)
@@ -330,7 +347,7 @@ def _first_subcommand(args: list[str]) -> str:
 
 def _interpreter_starts_tests(args: list[str], stdin: list[str]) -> bool:
     # Program text read from input (a here-string, here-document or echo piped in) counts like -c text.
-    reads_input = any(_TEST_IMPORT.search(s) is not None for s in stdin)
+    reads_input = any(_has_test_import(s) for s in stdin)
     i = 0
     while i < len(args):
         arg = args[i]
@@ -366,7 +383,7 @@ def _interpreter_starts_tests(args: list[str], stdin: list[str]) -> bool:
                         return _first_subcommand(args[i + 1:]) == 'run'
                     return False
                 if flag == 'c':
-                    return _TEST_IMPORT.search(value) is not None
+                    return _has_test_import(value)
                 break
         i += 1
     return reads_input
