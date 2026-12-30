@@ -7,7 +7,8 @@ Python 3.11 or newer, standard library only. MIT licence.
 **Status: no release yet.** What works today and what does not:
 
 - The gateway supports OpenAI-compatible Chat Completions with tool calls
-  (`openai-chat-tools`) and Anthropic Messages (`anthropic-messages`).
+  (`openai-chat-tools`), Anthropic Messages (`anthropic-messages`) and
+  Gemini generateContent (`gemini-generate-content`).
 - Every run needs an authorization record written by the caller (below) or
   created interactively with `gw-agent authorize`.
 - The automatic tests use a local fake server. They do not show that a
@@ -231,7 +232,8 @@ Enabled invocations list screened command strings in start order in
   every request. It cannot override `model`, `messages`, `tools`, `tool_choice`,
   `max_tokens` or `stream`. The profile digest includes this object, so changing
   it prevents resuming a session created with the prior profile.
-- **`max_output_tokens`:** the limit for one reply, sent as `max_tokens`. With
+- **`max_output_tokens`:** the limit for one reply, sent as `max_tokens`
+  or as `generationConfig.maxOutputTokens` for Gemini. With
   thinking enabled, start with 16384: thinking tokens count toward the
   provider's output limit.
 - **`max_length_retries`:** integer from 0 through 5, default 2. A response
@@ -246,6 +248,37 @@ Enabled invocations list screened command strings in start order in
   current user and not writable by group or others (`PROFILES_UNSAFE`).
 - **Timeout:** `timeout_seconds` is a total deadline per call, including a
   slowly dripping response.
+
+### Gemini generateContent
+
+This adapter has not yet been tried with the real provider. Select
+`gemini-generate-content` at the API format prompt or pass
+`gw-agent setup --adapter gemini-generate-content`. Use a bare model ID
+without the `models/` prefix and check the limits for your chosen model.
+
+```json
+{"schema_version": 1, "profiles": {"gemini": {
+  "adapter": "gemini-generate-content",
+  "base_url": "https://generativelanguage.googleapis.com/v1beta",
+  "model": "gemini-2.5-flash", "auth_env": "GEMINI_API_KEY",
+  "context_cap_tokens": 65536, "max_output_tokens": 16384,
+  "allowed_data_classes": ["synthetic"], "tool_choice": "auto",
+  "request_extra": {"generationConfig": {"thinkingConfig": {"thinkingBudget": 1024}}}}}}
+```
+
+The gateway posts to `/models/{model}:generateContent` under the base URL
+and sends the key in the `x-goog-api-key` header. It sends the existing tool
+schemas as `parametersJsonSchema`. Tool choice maps to `AUTO` or, for
+`required`, `ANY`. The gateway controls `contents`, `systemInstruction`,
+`tools`, `toolConfig` and `generationConfig.maxOutputTokens`. Other generation
+settings can go in `request_extra`. Output usage includes thinking tokens.
+
+Some models require a thought signature on the first function call of each
+replayed answer. Screening can alter opaque signatures, so the gateway
+discards them along with thought text. When translating session history it
+sends Gemini's documented replacement `skip_thought_signature_validator`
+on that first call. Losing the original reasoning context can reduce answer
+quality. The adapter supports only non-streaming requests with gateway tools.
 
 ### Anthropic Messages
 

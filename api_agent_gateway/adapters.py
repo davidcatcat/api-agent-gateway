@@ -1,4 +1,4 @@
-"""Model adapters for Chat Completions and Messages.
+"""Model adapters for Chat Completions, Messages and generateContent.
 
 The HTTP client uses ``http.client`` directly: no ambient proxies, no
 redirects, TLS verification on, and plain HTTP only to loopback hosts.
@@ -182,5 +182,8 @@ def make_adapter(profile: Profile, api_key: Optional[str]):
     if profile.adapter == 'anthropic-messages':
         from .adapter_anthropic import AnthropicMessages
         return AnthropicMessages(profile, api_key)
+    if profile.adapter == 'gemini-generate-content':
+        from .adapter_gemini import GeminiGenerateContent
+        return GeminiGenerateContent(profile, api_key)
     # ``text-tools`` is refused at profile parse time in phase 1.
     raise NotImplementedError('text-tools adapter is not implemented in phase 1')

@@ -162,7 +162,8 @@ def run_setup(
             raise Refusal(POLICY_REFUSED, 'PROFILE_EXISTS', f'profile {profile_name!r} already exists (use --replace)')
 
         adapter = args.adapter if args.adapter is not None else _prompt(
-            in_stream, out_stream, 'API format (openai-chat-tools or anthropic-messages)', default='openai-chat-tools'
+            in_stream, out_stream, 'API format (openai-chat-tools, anthropic-messages or gemini-generate-content)',
+            default='openai-chat-tools'
         )
         base_url = args.base_url if args.base_url is not None else _prompt(
             in_stream, out_stream, 'API base URL (e.g. https://api.example.com/v1)'

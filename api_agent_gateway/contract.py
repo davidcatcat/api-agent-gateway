@@ -245,7 +245,7 @@ def parse_profile(profiles: Any, name: str) -> Profile:
     p = table[name]
     try:
         adapter = p['adapter']
-        if adapter not in ('openai-chat-tools', 'anthropic-messages', 'text-tools'):
+        if adapter not in ('openai-chat-tools', 'anthropic-messages', 'gemini-generate-content', 'text-tools'):
             raise ValueError
         base_url = p['base_url']
         parts = urlsplit(base_url)
@@ -289,6 +289,18 @@ def parse_profile(profiles: Any, name: str) -> Profile:
             raise ValueError
         if adapter == 'anthropic-messages' and 'system' in extra:
             raise ValueError
+        if adapter == 'gemini-generate-content':
+            # The model occupies one path segment before the fixed RPC suffix.
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', model):
+                raise ValueError
+            if extra.keys() & {'contents', 'systemInstruction', 'system_instruction',
+                               'toolConfig', 'tool_config', 'cachedContent', 'cached_content'}:
+                raise ValueError
+            if 'generationConfig' in extra and 'generation_config' in extra:
+                raise ValueError
+            config = extra.get('generationConfig', extra.get('generation_config', {}))
+            if not isinstance(config, dict) or config.keys() & {'maxOutputTokens', 'max_output_tokens'}:
+                raise ValueError
         max_length_retries = p.get('max_length_retries', 2)
         if type(max_length_retries) is not int or not 0 <= max_length_retries <= 5:
             raise ValueError

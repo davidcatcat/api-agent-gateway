@@ -49,9 +49,15 @@ class SetupCommandTests(GatewayCase):
         self.assertEqual(parsed.max_output_tokens, 4096)
 
     def test_messages_by_flags_and_prompts(self):
+        self._check_format('anthropic-messages')
+
+    def test_gemini_by_flags_and_prompts(self):
+        self._check_format('gemini-generate-content')
+
+    def _check_format(self, adapter):
         options = ['--profile', '--adapter', '--base-url', '--model', '--auth-env',
                    '--context-cap-tokens', '--max-output-tokens', '--allowed-data-classes']
-        values = ['messages', 'anthropic-messages', self.profile['base_url'], 'example-model',
+        values = ['messages', adapter, self.profile['base_url'], 'example-model',
                   'GW_PROVIDER_ENV_NAME', '65536', '4096', 'synthetic']
         flags = [item for pair in zip(options, values) for item in pair]
         for name, args, answers in [('flags', flags, ''), ('questions', [], '\n'.join(values) + '\n')]:
@@ -60,7 +66,7 @@ class SetupCommandTests(GatewayCase):
             self.assertEqual(code, 0, err)
             with open(target, encoding='utf-8') as fh:
                 parsed = parse_profile(json.load(fh), 'messages')
-            self.assertEqual(parsed.adapter, 'anthropic-messages')
+            self.assertEqual(parsed.adapter, adapter)
             self.assertEqual(parsed.base_url, self.profile['base_url'])
             self.assertEqual(parsed.auth_env, 'GW_PROVIDER_ENV_NAME')
 
