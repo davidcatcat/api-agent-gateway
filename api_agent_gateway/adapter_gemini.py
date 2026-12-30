@@ -55,7 +55,9 @@ def _contents(history: list[dict]) -> list[dict]:
 def _usage(raw: object) -> Optional[dict]:
     if not isinstance(raw, dict):
         return None
-    counts = (raw.get('promptTokenCount'), raw.get('candidatesTokenCount'), raw.get('thoughtsTokenCount', 0))
+    if 'candidatesTokenCount' not in raw and 'thoughtsTokenCount' not in raw:
+        return None
+    counts = (raw.get('promptTokenCount'), raw.get('candidatesTokenCount', 0), raw.get('thoughtsTokenCount', 0))
     if any(type(n) is not int or n < 0 for n in counts):
         return None
     return {'input_tokens': counts[0], 'output_tokens': counts[1] + counts[2]}

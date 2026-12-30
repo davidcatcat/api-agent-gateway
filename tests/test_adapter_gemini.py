@@ -1,8 +1,10 @@
 """Exercise generateContent through the gateway and loopback server."""
 import json
+import unittest
 from unittest import mock
 
 from helpers import GatewayCase
+from api_agent_gateway import adapter_gemini
 from api_agent_gateway.contract import Refusal, parse_profile
 from api_agent_gateway.screen import Screener
 from api_agent_gateway.tools import TOOL_SCHEMAS
@@ -16,6 +18,29 @@ def answer(*parts, stop='STOP'):
 
 def finish():
     return answer({'functionCall': {'name': 'finish', 'args': {'summary': 'Reviewed'}}})
+
+
+class GeminiUsageTests(unittest.TestCase):
+    def test_thinking_only_output(self):
+        reply = answer(stop='MAX_TOKENS')
+        del reply['usageMetadata']['candidatesTokenCount']
+        self.assertEqual(adapter_gemini._reply(reply, None).usage,
+                         {'input_tokens': 10, 'output_tokens': 3})
+
+    def test_missing_or_invalid_counts_are_unknown(self):
+        usage = adapter_gemini._usage
+        self.assertIsNone(usage({'promptTokenCount': 10}))
+        counts = answer()['usageMetadata']
+        for field in counts:
+            for invalid in (None, False, -1, 1.5, '3'):
+                with self.subTest(field=field, invalid=invalid):
+                    self.assertIsNone(usage({**counts, field: invalid}))
+
+    def test_single_explicit_zero_is_reported(self):
+        for field in ('candidatesTokenCount', 'thoughtsTokenCount'):
+            with self.subTest(field=field):
+                self.assertEqual(adapter_gemini._usage({'promptTokenCount': 10, field: 0}),
+                                 {'input_tokens': 10, 'output_tokens': 0})
 
 
 class GeminiTests(GatewayCase):
