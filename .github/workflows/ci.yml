@@ -18,13 +18,12 @@ env:
 
 jobs:
   test:
-    name: test (${{ matrix.os }}, ${{ matrix.python }})
-    runs-on: ${{ matrix.os }}
+    name: test (Linux, ${{ matrix.python }})
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
         python: ['3.11', '3.14']
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
@@ -35,6 +34,28 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Offline tests
         run: python -B -m unittest discover -s tests -v
+
+  # One Intel machine for both versions: GitHub often has no ARM macOS runner
+  # free and then cancels the job before any test starts.
+  test-macos:
+    name: test (macOS, 3.11 and 3.14)
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        id: python
+        with:
+          python-version: |
+            3.11
+            3.14
+      - name: Offline tests, Python 3.11
+        run: python3.11 --version && python3.11 -B -m unittest discover -s tests -v
+      - name: Offline tests, Python 3.14
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: python3.14 --version && python3.14 -B -m unittest discover -s tests -v
 
   package:
     name: package
@@ -68,14 +89,15 @@ jobs:
   check:
     name: check
     if: always()
-    needs: [test, package]
+    needs: [test, test-macos, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every job succeeded
         env:
           TEST: ${{ needs.test.result }}
+          TEST_MACOS: ${{ needs.test-macos.result }}
           PACKAGE: ${{ needs.package.result }}
         run: |
-          echo "test: $TEST, package: $PACKAGE"
-          test "$TEST" = success && test "$PACKAGE" = success
+          echo "test: $TEST, macOS: $TEST_MACOS, package: $PACKAGE"
+          test "$TEST" = success && test "$TEST_MACOS" = success && test "$PACKAGE" = success
