@@ -119,7 +119,7 @@ class ToolExecutor:
                                    f'result exceeds {self.max_result_bytes} bytes; request less')
         return text
 
-    def execute(self, name: str, raw_args: str, *, run_command=None) -> ToolOutcome:
+    def execute(self, name: str, raw_args: str, *, run_command=None, allow_test_runs: bool = False) -> ToolOutcome:
         if name not in _ARGS or (name == 'run_command' and run_command is None):
             return _error('unknown', 'UNKNOWN_TOOL', 'no such tool')
         try:
@@ -134,7 +134,7 @@ class ToolExecutor:
                 if not command.strip() or '\0' in command or not 1 <= timeout <= 86400:
                     return _error(name, 'BAD_ARGUMENTS', 'invalid command or timeout')
                 # Checked before any process starts; a text check, not a boundary.
-                if starts_test_runner(command):
+                if allow_test_runs is not True and starts_test_runner(command):
                     return _error(name, TEST_REFUSAL_CODE, TEST_REFUSAL_MESSAGE)
                 return run_command(command, timeout)
             return getattr(self, '_' + name)(args)

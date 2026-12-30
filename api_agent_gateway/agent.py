@@ -42,13 +42,14 @@ SYSTEM_PROMPT = (
     'list_dir, read_file, grep, apply_edit and finish. You have no shell, Git or network access. '
     'Only the declared read and write paths are reachable; every other path is refused. '
 ) + _COMMON_INSTRUCTIONS
-COMMAND_PROMPT = (
+_COMMAND_INSTRUCTIONS = (
     'You are a coding agent. Use list_dir, read_file, grep, apply_edit, run_command and finish. '
     'You may run task-related shell commands in the workdir with gateway process permissions. '
     'Respect declared paths even though the shell is outside file-tool confinement. '
     'Do not access credentials or use Git or the network without task authorization. '
     'Command text is logged. Keep secrets out of commands. '
-) + TEST_RULE + _COMMON_INSTRUCTIONS
+)
+COMMAND_PROMPT = _COMMAND_INSTRUCTIONS + TEST_RULE + _COMMON_INSTRUCTIONS
 
 
 def contract_text(task: Task) -> str:
@@ -73,8 +74,15 @@ def _commands_enabled(task: Task) -> bool:
     return getattr(task, 'allow_commands', False) is True
 
 
+def _test_runs_enabled(task: Task) -> bool:
+    return getattr(task, 'allow_test_runs', False) is True
+
+
 def new_history(task: Task) -> dict:
-    hist = {'schema_version': HISTORY_SCHEMA, 'system': COMMAND_PROMPT if _commands_enabled(task) else SYSTEM_PROMPT,
+    system = SYSTEM_PROMPT
+    if _commands_enabled(task):
+        system = _COMMAND_INSTRUCTIONS + _COMMON_INSTRUCTIONS if _test_runs_enabled(task) else COMMAND_PROMPT
+    hist = {'schema_version': HISTORY_SCHEMA, 'system': system,
             'contract': contract_text(task),
             'summary': None, 'groups': [], 'pinned': None, 'rounds': 0}
     if task.findings:
@@ -469,7 +477,8 @@ class AgentLoop:
                 else:
                     if name == 'run_command' and self.allow_commands:
                         outcome = self.executor.execute(name, call['function']['arguments'],
-                                                        run_command=self._run_command)
+                                                        run_command=self._run_command,
+                                                        allow_test_runs=_test_runs_enabled(self.task))
                     else:
                         outcome = self.executor.execute(name, call['function']['arguments'])
                     outcome_content = outcome.content

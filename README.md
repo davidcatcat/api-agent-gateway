@@ -162,6 +162,7 @@ that runs with the same user rights.
 | `budgets` | Required integers: `max_turns`, `max_wall_seconds`, `max_tool_result_bytes`, `max_sent_bytes`. Budgets apply to each invocation. `max_input_tokens` and `max_output_tokens` are still accepted but never stop a run. |
 | `findings[]` | Optional review findings for a repair round |
 | `allow_commands` | Optional boolean. Only `true` enables `run_command`. |
+| `allow_test_runs` | Optional boolean. Set to `true` to permit test runners. Requires `allow_commands: true` when enabled. |
 
 Unknown keys are refused (`TASK_INVALID`).
 
@@ -183,8 +184,14 @@ PATH and closed input. The result contains `exit_code`, `timed_out`,
 `max_tool_result_bytes`. Timeout kills the command's process group. If the
 run deadline expires, the run ends with `WALL_TIME_EXCEEDED`.
 
-Tests are not run in a gateway run; they run elsewhere after the work is
-handed in. Before starting any process, `run_command` refuses command text that
+To run tests through the shell, set both `"allow_commands": true` and
+`"allow_test_runs": true` and authorize the new scope. The gateway then
+omits the instruction forbidding tests and allows test commands under the
+usual command limits. Enabling test runs without shell access yields `TASK_INVALID`.
+
+Omitting `allow_test_runs` or setting it to `false` preserves the existing
+scope digest and instruction to leave tests for after handoff. In this case,
+before starting any process, `run_command` refuses command text that
 starts a test runner (`python -m unittest`, `pytest`, a test or check `make`
 target, a test file or `-c` text that imports the test runner, also inside a
 longer shell line, a command substitution or text handed to a shell or `eval`) with `COMMAND_TEST_RUN_REFUSED`; the refusal is audited as a
@@ -270,7 +277,7 @@ budgets. No fallback model is ever used.
   - the `task_id`;
   - `scope_digest`, the SHA-256 of the canonical JSON of `read_paths`,
     `write_paths`, `egress_basis`, `data_class` and `budgets`, plus
-    `"allow_commands": true` only when enabled.
+    `"allow_commands": true` and `"allow_test_runs": true` each only when enabled.
 - **Resume checks.** `resume` checks all of the following before any provider
   call:
   - lock, then workdir, profile and task (`SESSION_WORKDIR_MISMATCH`,
