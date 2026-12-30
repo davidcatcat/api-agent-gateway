@@ -8,8 +8,8 @@ Python 3.11 or newer, standard library only. MIT licence.
 
 - One API format works: OpenAI-compatible Chat Completions with tool calls
   (`openai-chat-tools`). Other formats are planned.
-- Every run needs an authorization record written by the caller (below). There is
-  no command yet that writes one for you.
+- Every run needs an authorization record written by the caller (below) or
+  created interactively with `gw-agent authorize`.
 - The automatic tests use a local fake server. They do not show that a
   particular provider or model works.
 
@@ -38,14 +38,15 @@ PYTHONDONTWRITEBYTECODE=1 python -B -m unittest discover -s tests
 ## Commands
 
 ```
-gw-agent run    --authorization-file auth.json --workdir <repository root> --profile <name> \
-                --task-file task.json --result-file result.json --audit-file audit.jsonl
-gw-agent resume <session_id> (same flags as run)
-gw-agent sessions --json
-gw-agent end <session_id> [--reason ended|task_terminal]
+gw-agent run       --authorization-file auth.json --workdir <repository root> --profile <name> \
+                   --task-file task.json --result-file result.json --audit-file audit.jsonl
+gw-agent resume    <session_id> (same flags as run)
+gw-agent authorize --authorization-file auth.json --profile <name> --task-file task.json [--session-id <id>]
+gw-agent sessions  --json
+gw-agent end       <session_id> [--reason ended|task_terminal]
 ```
 
-All four commands accept `--state-dir`, default `$GW_AGENT_STATE_DIR` or
+All five commands accept `--state-dir`, default `$GW_AGENT_STATE_DIR` or
 `~/.local/state/api-agent-gateway`. They also accept `--profiles-file`, default
 `$GW_AGENT_PROFILES` or `<state-dir>/profiles.json`. For `run` and `resume`,
 stdout is not part of the contract. `sessions` and `end` print one JSON object.
@@ -77,6 +78,31 @@ A missing, malformed, stale or mismatched record is refused with
 `RUN_AUTHORIZATION_INVALID` on `run` and `SESSION_AUTHORIZATION_INVALID` on
 `resume` (exit 5). Without the flag at all, the CLI exits 2 (usage). The SHA-256
 of the record is bound in the audit header (`authorization_sha256`).
+
+### `gw-agent authorize`
+
+A person can create an authorization record interactively with:
+
+```sh
+gw-agent authorize --authorization-file auth.json --profile <name> --task-file task.json
+```
+
+Pass `--session-id <session_id>` to authorize a `resume`. The command validates
+the task file, applies the same profiles-file safety check as `run` and `resume`
+(refusing a file writable by group or others, while accepting a file that others
+can only read because it holds no API key), parses the profile, and checks that
+`data_class` is allowed by the profile. It neither reads nor displays the API
+key, and escapes control characters from the task file before printing the task
+ID, goal, readable and writable paths, whether shell commands are allowed, data
+class, `egress_basis`, budgets, and the profile name, address (`base_url`) and
+model.
+
+Only after the person types `yes` on an interactive terminal does it write a
+new authorization record with mode `0600` (existing files are never
+overwritten). Any other answer, end of input, or non-terminal input writes no
+record and exits non-zero. No switch or environment variable skips the
+question. The question informs a person and is no protection against a program
+that runs with the same user rights.
 
 ## task.json
 

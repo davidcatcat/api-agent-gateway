@@ -1,4 +1,4 @@
-"""``gw-agent`` command line: run, resume, sessions, end."""
+"""``gw-agent`` command line: run, resume, authorize, sessions, end."""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +13,7 @@ import sys
 import time
 from typing import Callable, Mapping, Optional
 
-from . import __version__
+from . import __version__, authorize
 from .adapters import make_adapter
 from .agent import AgentLoop, add_resume_round, new_history
 from .audit import AuditError, AuditLog, is_int, sha256_hex
@@ -56,6 +56,12 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument('--result-file', required=True)
         p.add_argument('--audit-file', required=True)
         common(p)
+    p = sub.add_parser('authorize')
+    p.add_argument('--authorization-file', required=True)
+    p.add_argument('--profile', required=True)
+    p.add_argument('--task-file', required=True)
+    p.add_argument('--session-id')
+    common(p)
     p = sub.add_parser('sessions')
     p.add_argument('--json', action='store_true', required=True)
     common(p)
@@ -357,6 +363,10 @@ def main(argv: Optional[list[str]] = None, *, env: Optional[Mapping[str, str]] =
         args = _parser().parse_args(argv)
     except SystemExit as exc:
         return EXIT_USAGE if exc.code else 0
+    if args.command == 'authorize':
+        return authorize.run_authorize(
+            args, env, clock, check_private_file=_check_private_file, default_state_dir=_default_state_dir
+        )
     if args.command in ('sessions', 'end'):
         return _simple(args, env, clock)
     return Invocation(args, env, clock, hook=workspace_hook).execute()
