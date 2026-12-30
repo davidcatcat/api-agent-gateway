@@ -2,17 +2,18 @@
 
 A standalone tool that runs a bounded agent loop against an API-only chat model
 inside one working directory. File tools are confined to declared paths. Design:
-[api-agent-gateway-design-20261102.md](../../docs/reports/api-agent-gateway-design-20261102.md)
+[api-agent-gateway-design-20261102.md](https://github.com/davidcatcat/davidcattoolsproject/blob/main/docs/reports/api-agent-gateway-design-20261102.md)
 (section numbers below refer to it).
 
-Phase 1 is an offline MVP. It has been tested only against a local fake server.
-No live provider call has been made (live probes are phase 0). The package does
-not import llmtool, and llmtool does not import it. The only coupling between
+**Status: just moved into its own repository; no release yet.** The tests use a
+local fake server only. Today llmtool is the caller that writes the required
+authorization record; a way to do this without llmtool is planned. The package
+does not import llmtool, and llmtool does not import it. The only coupling between
 them is the CLI/JSON contract below. Python ≥ 3.11, stdlib only.
 
 ```sh
-PYTHONPATH=tools/api-agent-gateway python -m api_agent_gateway --help
-PYTHONDONTWRITEBYTECODE=1 python -B -m unittest discover -s tools/api-agent-gateway/tests
+python -m api_agent_gateway --help
+PYTHONDONTWRITEBYTECODE=1 python -B -m unittest discover -s tests
 ```
 
 ## Commands
