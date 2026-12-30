@@ -245,7 +245,7 @@ def parse_profile(profiles: Any, name: str) -> Profile:
     p = table[name]
     try:
         adapter = p['adapter']
-        if adapter not in ('openai-chat-tools', 'text-tools'):
+        if adapter not in ('openai-chat-tools', 'anthropic-messages', 'text-tools'):
             raise ValueError
         base_url = p['base_url']
         parts = urlsplit(base_url)
@@ -286,6 +286,8 @@ def parse_profile(profiles: Any, name: str) -> Profile:
             raise ValueError
         extra = p.get('request_extra', {})
         if not isinstance(extra, dict) or set(extra) & _RESERVED_BODY or len(canonical(extra)) > 4096:
+            raise ValueError
+        if adapter == 'anthropic-messages' and 'system' in extra:
             raise ValueError
         max_length_retries = p.get('max_length_retries', 2)
         if type(max_length_retries) is not int or not 0 <= max_length_retries <= 5:

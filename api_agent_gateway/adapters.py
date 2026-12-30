@@ -1,4 +1,4 @@
-"""Model adapters. Phase 1 implements ``openai-chat-tools`` only.
+"""Model adapters for Chat Completions and Messages.
 
 The HTTP client uses ``http.client`` directly: no ambient proxies, no
 redirects, TLS verification on, and plain HTTP only to loopback hosts.
@@ -85,8 +85,8 @@ def _usage(raw: Any) -> Optional[dict]:
 class _JsonTransport:
     """Post already screened bytes and return the decoded JSON object."""
 
-    def __init__(self, url: str, api_key: Optional[str]):
-        self._api_key = api_key
+    def __init__(self, url: str, headers: dict[str, str]):
+        self._headers = headers
         parts = urlsplit(url)
         self._scheme = parts.scheme
         self._host = parts.hostname
@@ -99,9 +99,7 @@ class _JsonTransport:
                 self._host, self._port, timeout=timeout, context=ssl.create_default_context())
         else:
             conn = http.client.HTTPConnection(self._host, self._port, timeout=timeout)
-        headers = {'Content-Type': 'application/json', 'Accept': 'application/json'}
-        if self._api_key:
-            headers['Authorization'] = 'Bearer ' + self._api_key
+        headers = {'Content-Type': 'application/json', 'Accept': 'application/json', **self._headers}
         try:
             deadline = time.monotonic() + timeout
             conn.request('POST', self._path, body=body_bytes, headers=headers)
@@ -155,7 +153,8 @@ class OpenAIChatTools:
 
     def __init__(self, profile: Profile, api_key: Optional[str]):
         self.profile = profile
-        self._transport = _JsonTransport(profile.base_url + '/chat/completions', api_key)
+        headers = {'Authorization': 'Bearer ' + api_key} if api_key else {}
+        self._transport = _JsonTransport(profile.base_url + '/chat/completions', headers)
 
     def build_request(self, messages: list[dict], tools: list[dict], max_tokens: int) -> dict:
         """Session messages and tool schemas already match the chat format."""
@@ -180,5 +179,8 @@ class OpenAIChatTools:
 def make_adapter(profile: Profile, api_key: Optional[str]):
     if profile.adapter == 'openai-chat-tools':
         return OpenAIChatTools(profile, api_key)
+    if profile.adapter == 'anthropic-messages':
+        from .adapter_anthropic import AnthropicMessages
+        return AnthropicMessages(profile, api_key)
     # ``text-tools`` is refused at profile parse time in phase 1.
     raise NotImplementedError('text-tools adapter is not implemented in phase 1')

@@ -6,8 +6,8 @@ Python 3.11 or newer, standard library only. MIT licence.
 
 **Status: no release yet.** What works today and what does not:
 
-- One API format works: OpenAI-compatible Chat Completions with tool calls
-  (`openai-chat-tools`). Other formats are planned.
+- The gateway supports OpenAI-compatible Chat Completions with tool calls
+  (`openai-chat-tools`) and Anthropic Messages (`anthropic-messages`).
 - Every run needs an authorization record written by the caller (below) or
   created interactively with `gw-agent authorize`.
 - The automatic tests use a local fake server. They do not show that a
@@ -38,7 +38,7 @@ PYTHONDONTWRITEBYTECODE=1 python -B -m unittest discover -s tests
 ## Commands
 
 ```
-gw-agent setup     [--profile <name>] [--adapter openai-chat-tools] [--base-url <url>] \
+gw-agent setup     [--profile <name>] [--adapter <format>] [--base-url <url>] \
                    [--model <name>] [--auth-env <ENV_VAR> | --no-auth-env] \
                    [--context-cap-tokens <n>] [--max-output-tokens <n>] \
                    [--allowed-data-classes <c1,c2>] [--replace]
@@ -246,6 +246,44 @@ Enabled invocations list screened command strings in start order in
   current user and not writable by group or others (`PROFILES_UNSAFE`).
 - **Timeout:** `timeout_seconds` is a total deadline per call, including a
   slowly dripping response.
+
+### Anthropic Messages
+
+This adapter has not yet been tried with the real provider. Choose
+`anthropic-messages` at the API format prompt or pass
+`gw-agent setup --adapter anthropic-messages`. Replace `your-model-id` with
+a model available to your account and check its context and output limits.
+
+```json
+{"schema_version": 1, "profiles": {"anthropic": {
+  "adapter": "anthropic-messages", "base_url": "https://api.anthropic.com/v1",
+  "model": "your-model-id", "auth_env": "ANTHROPIC_API_KEY",
+  "context_cap_tokens": 200000, "max_output_tokens": 4096,
+  "allowed_data_classes": ["synthetic"], "tool_choice": "auto",
+  "request_extra": {}}}}
+```
+
+The gateway appends `/messages` to the base URL. It sends the key only in
+`x-api-key` and sets `anthropic-version` to `2023-06-01`. The system prompt
+is separate from the conversation, so `request_extra` also reserves `system`
+for this format. Provider settings such as `thinking` pass through screening
+with the rest of the request.
+
+The adapter translates the existing session history into content blocks.
+Each assistant turn with tool calls is followed by one user turn containing
+all matching results first. Only a `tool_use` stop runs tools. The gateway
+retries `max_tokens` as `length`, records `refusal` as `content_filter`, and
+counts cache reads and writes toward input usage.
+
+Anthropic allows omitting all thinking blocks. The gateway drops both
+thinking and redacted thinking blocks before saving or replaying an answer.
+Compaction can shorten or summarize earlier history, which can cause the
+provider to reject retained reasoning blocks. The tradeoff is that the
+model loses that reasoning on later turns.
+
+Leave `tool_choice` at `auto` unless the model supports forced tool use.
+`required` maps to `any`, which some models refuse. Streaming, provider-side
+tools, prompt caching controls and model fallback are unsupported.
 
 ### Local Ollama without an API key
 
