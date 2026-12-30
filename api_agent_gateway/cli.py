@@ -1,4 +1,4 @@
-"""``gw-agent`` command line: run, resume, sessions, end."""
+"""``gw-agent`` command line: authorize, run, resume, sessions, end."""
 from __future__ import annotations
 
 import argparse
@@ -17,6 +17,7 @@ from . import __version__
 from .adapters import make_adapter
 from .agent import AgentLoop, add_resume_round, new_history
 from .audit import AuditError, AuditLog, is_int, sha256_hex
+from .authorize import run_authorize
 from .confine import ConfinementError, Workspace
 from .contract import (EXIT_CODES, EXIT_INTERNAL, EXIT_USAGE, MODEL_ERROR, POLICY_REFUSED, SCHEMA_VERSION,
                        Profile, Refusal, Task, outside, parse_profile, parse_task, read_json_file,
@@ -56,6 +57,12 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument('--result-file', required=True)
         p.add_argument('--audit-file', required=True)
         common(p)
+    p = sub.add_parser('authorize')
+    p.add_argument('--authorization-file', required=True)
+    p.add_argument('--profile', required=True)
+    p.add_argument('--task-file', required=True)
+    p.add_argument('--session-id')
+    common(p)
     p = sub.add_parser('sessions')
     p.add_argument('--json', action='store_true', required=True)
     common(p)
@@ -350,6 +357,20 @@ def _simple(args: argparse.Namespace, env: Mapping[str, str], clock) -> int:
         return EXIT_CODES[exc.status]
 
 
+def _authorize(args: argparse.Namespace, env: Mapping[str, str], clock: Callable[[], float]) -> int:
+    state_dir = args.state_dir or _default_state_dir(env)
+    profiles_path = args.profiles_file or env.get('GW_AGENT_PROFILES') or os.path.join(state_dir, 'profiles.json')
+    return run_authorize(
+        task_file=args.task_file,
+        profile_name=args.profile,
+        authorization_file=args.authorization_file,
+        profiles_path=profiles_path,
+        check_profiles_file=_check_private_file,
+        session_id=args.session_id,
+        clock=clock,
+    )
+
+
 def main(argv: Optional[list[str]] = None, *, env: Optional[Mapping[str, str]] = None,
          clock: Callable[[], float] = time.time, workspace_hook=None) -> int:
     env = os.environ if env is None else env
@@ -357,6 +378,8 @@ def main(argv: Optional[list[str]] = None, *, env: Optional[Mapping[str, str]] =
         args = _parser().parse_args(argv)
     except SystemExit as exc:
         return EXIT_USAGE if exc.code else 0
+    if args.command == 'authorize':
+        return _authorize(args, env, clock)
     if args.command in ('sessions', 'end'):
         return _simple(args, env, clock)
     return Invocation(args, env, clock, hook=workspace_hook).execute()
