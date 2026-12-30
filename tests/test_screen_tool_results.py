@@ -81,9 +81,10 @@ class FileScreenTests(GatewayCase):
         stored = [json.loads(m['content']) for group in history['groups'] for m in group if m['role'] == 'tool']
         self.assertEqual(len(sent), len(calls))
         self.assertEqual(stored[:len(calls)], sent)
-        for i, (path, _, expected) in enumerate(cases):
+        for i, (path, pattern, expected) in enumerate(cases):
             self.assertEqual(sent[2 * i]['content'], expected)
-            self.assertEqual([m['text'] for m in sent[2 * i + 1]['matches']], [expected.rstrip('\n')[:300]])
+            visible = [expected.rstrip('\n')[:300]] if pattern in expected else []
+            self.assertEqual([m['text'] for m in sent[2 * i + 1]['matches']], visible)
             self.assertEqual(self.read(path), self.files[path])
         with open(audit) as fh:
             events = [json.loads(line) for line in fh]
@@ -110,10 +111,7 @@ class FileScreenTests(GatewayCase):
         self.assertEqual(code, 0, result)
         read, grep = results('openai-chat-tools', self.server.requests[1])
         self.assertEqual(read.get('error'), 'RESULT_TOO_LARGE')
-        self.assertTrue(grep['truncated'])
-        self.assertTrue(grep['matches'])
-        for match in grep['matches']:
-            self.assertEqual(match['text'], PLACEHOLDER)
+        self.assertEqual(grep, {'matches': [], 'truncated': False})
 
     def test_authorization_displays_both_permissions(self):
         with open(self.profiles_path) as fh:
