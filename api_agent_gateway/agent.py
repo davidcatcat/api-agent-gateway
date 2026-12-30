@@ -483,8 +483,8 @@ class AgentLoop:
                         outcome = self.executor.execute(name, call['function']['arguments'])
                     outcome_content = outcome.content
                 content, n = self.screener.text(outcome_content)
-                if outcome and outcome.tool == 'run_command':
-                    n += outcome.extra.get('redactions', 0)
+                if outcome:
+                    n += (getattr(outcome, 'extra', None) or {}).get('redactions', 0)
                 if len(content.encode('utf-8')) > self.b['max_tool_result_bytes']:
                     raise BudgetExceeded('TOOL_RESULT_BYTES_EXCEEDED')
                 group.append({'role': 'tool', 'tool_call_id': call['id'], 'content': content})

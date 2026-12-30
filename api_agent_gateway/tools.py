@@ -13,6 +13,7 @@ from .command_test_guard import REFUSAL_CODE as TEST_REFUSAL_CODE
 from .command_test_guard import REFUSAL_MESSAGE as TEST_REFUSAL_MESSAGE
 from .command_test_guard import starts_test_runner
 from .confine import ConfinementError, ConfinementViolation, Workspace, _oserror
+from .screen import Screener
 
 TOOL_SCHEMAS = [
     {'type': 'function', 'function': {
@@ -108,9 +109,10 @@ def _parse_args(name: str, raw: str) -> dict:
 
 
 class ToolExecutor:
-    def __init__(self, workspace: Workspace, max_result_bytes: int):
+    def __init__(self, workspace: Workspace, max_result_bytes: int, screener: Optional[Screener] = None):
         self.ws = workspace
         self.max_result_bytes = max_result_bytes
+        self.screener = screener if screener is not None else Screener()
 
     def _fit(self, payload: dict) -> str:
         text = json.dumps(payload, ensure_ascii=False)
@@ -154,6 +156,15 @@ class ToolExecutor:
         return ToolOutcome(self._fit({'path': rel, 'entries': entries, 'truncated': truncated}),
                            'list_dir', True, path=rel)
 
+    def _file_result(self, name: str, path: str, payload: dict, redactions: int) -> ToolOutcome:
+        # JSON escaping and placeholders both count against the tool result cap.
+        try:
+            outcome = ToolOutcome(self._fit(payload), name, True, path=path)
+        except ConfinementError as exc:
+            outcome = _error(name, exc.code, exc.message, path)
+        outcome.extra['redactions'] = redactions
+        return outcome
+
     def _read_file(self, args: dict) -> ToolOutcome:
         rel, text = self.ws.read_text(args['path'])
         lines = text.splitlines(keepends=True)
@@ -165,24 +176,33 @@ class ToolExecutor:
         while chunk and len(''.join(chunk).encode('utf-8')) + overhead > self.max_result_bytes:
             chunk = chunk[:max(1, len(chunk) // 2)] if len(chunk) > 1 else []
         end = start - 1 + len(chunk)
-        payload = {'path': rel, 'start_line': start, 'end_line': end, 'total_lines': len(lines),
-                   'truncated': end < len(lines), 'content': ''.join(chunk)}
         if not chunk and start <= len(lines):
             raise ConfinementError('RESULT_TOO_LARGE', 'a single line exceeds the result cap')
-        return ToolOutcome(self._fit(payload), 'read_file', True, path=rel)
+        content, redactions = self.screener.text(''.join(chunk))
+        payload = {'path': rel, 'start_line': start, 'end_line': end, 'total_lines': len(lines),
+                   'truncated': end < len(lines), 'content': content}
+        return self._file_result('read_file', rel, payload, redactions)
 
     def _grep(self, args: dict) -> ToolOutcome:
         pattern = args['pattern']
         if not pattern or len(pattern) > 500:
             raise ConfinementError('BAD_ARGUMENTS', 'pattern must be 1-500 characters')
         limit = min(max(1, args.get('max_results', 50)), 200)
-        results, truncated = self.ws.grep(pattern, args.get('path', ''),
-                                          ignore_case=args.get('ignore_case', False), max_results=limit)
+        redactions = 0
+
+        def screen_line(line: str) -> str:
+            nonlocal redactions
+            screened, count = self.screener.text(line)
+            redactions += count
+            return screened
+
+        path = args.get('path', '')
+        results, truncated = self.ws.grep(pattern, path, ignore_case=args.get('ignore_case', False),
+                                          max_results=limit, screen_line=screen_line)
         while results and len(json.dumps({'matches': results}).encode('utf-8')) + 128 > self.max_result_bytes:
             results = results[:len(results) // 2]
             truncated = True
-        return ToolOutcome(self._fit({'matches': results, 'truncated': truncated}), 'grep', True,
-                           path=args.get('path', ''))
+        return self._file_result('grep', path, {'matches': results, 'truncated': truncated}, redactions)
 
     def _apply_edit(self, args: dict) -> ToolOutcome:
         rel = self.ws.apply_edit(args['path'], args.get('old'), args['new'], args.get('create', False))

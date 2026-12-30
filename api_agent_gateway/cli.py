@@ -333,7 +333,8 @@ class Invocation:
             add_resume_round(history, task)
         persist = lambda hist: store.save_history(sid, hist)  # noqa: E731
         persist(history)
-        loop = AgentLoop(task=task, profile=profile, executor=ToolExecutor(ws, task.budgets['max_tool_result_bytes']),
+        executor = ToolExecutor(ws, task.budgets['max_tool_result_bytes'], screener=screener)
+        loop = AgentLoop(task=task, profile=profile, executor=executor,
                          adapter=adapter, audit=_Recorder(self), screener=screener, history=history,
                          clock=self.clock, persist=persist, commands=self.commands)
         outcome = loop.run()

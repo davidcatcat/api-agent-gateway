@@ -319,7 +319,8 @@ class Workspace:
         return rel, entries, truncated
 
     def grep(self, pattern: str, path: object, *, ignore_case: bool, max_results: int,
-             line_chars: int = 300, max_files: int = 2000) -> tuple[list[dict], bool]:
+             line_chars: int = 300, max_files: int = 2000,
+             screen_line: Optional[Callable[[str], str]] = None) -> tuple[list[dict], bool]:
         rel = normalize(path, allow_root=True)
         needle = pattern.lower() if ignore_case else pattern
         results: list[dict] = []
@@ -351,6 +352,9 @@ class Workspace:
                     if len(results) >= max_results:
                         state['truncated'] = True
                         return
+                    # Match the original line, then screen before clipping any evidence.
+                    if screen_line is not None:
+                        line = screen_line(line)
                     results.append({'path': child, 'line': number, 'text': line[:line_chars]})
 
         def scan_dir(dir_fd: int, drel: str, depth: int) -> None:
