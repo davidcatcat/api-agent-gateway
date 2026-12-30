@@ -1,9 +1,12 @@
 name: CI
 
+# Merge tools count only a run that a push started at the exact head commit, so
+# every branch runs on push. A pull request from this repository has that run
+# already; its pull_request run skips the jobs. One from a fork runs them here.
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
@@ -19,6 +22,7 @@ env:
 jobs:
   test:
     name: test (Linux, ${{ matrix.python }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -39,6 +43,7 @@ jobs:
   # free and then cancels the job before any test starts.
   test-macos:
     name: test (macOS, 3.11 and 3.14)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
@@ -59,6 +64,7 @@ jobs:
 
   package:
     name: package
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -88,7 +94,7 @@ jobs:
   # One result for merge rules: success only when every job above succeeded.
   check:
     name: check
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     needs: [test, test-macos, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
