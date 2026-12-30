@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ['3.11', '3.14']
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Offline tests
+        run: python -B -m unittest discover -s tests -v
+
+  package:
+    name: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: '3.14'
+      - name: Build the wheel
+        run: python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/dist" .
+      - name: Install it in a clean environment and start it there
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/python" -m pip install --no-index "$RUNNER_TEMP"/dist/*.whl
+          cd "$RUNNER_TEMP"
+          clean/bin/gw-agent --help
+          clean/bin/python -I -m api_agent_gateway --help > /dev/null
+      - name: The installed package holds the same files as the source
+        run: |
+          installed="$(cd "$RUNNER_TEMP" && clean/bin/python -I -B -c 'import api_agent_gateway, os; print(os.path.dirname(api_agent_gateway.__file__))')"
+          case "$installed" in "$RUNNER_TEMP"/clean/*) ;; *) echo "wrong package: $installed"; exit 1;; esac
+          diff -r --exclude __pycache__ api_agent_gateway "$installed"
+      - name: Checksum
+        run: cd "$RUNNER_TEMP/dist" && sha256sum *.whl
