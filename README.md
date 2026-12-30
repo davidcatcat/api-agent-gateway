@@ -38,6 +38,10 @@ PYTHONDONTWRITEBYTECODE=1 python -B -m unittest discover -s tests
 ## Commands
 
 ```
+gw-agent setup     [--profile <name>] [--adapter openai-chat-tools] [--base-url <url>] \
+                   [--model <name>] [--auth-env <ENV_VAR> | --no-auth-env] \
+                   [--context-cap-tokens <n>] [--max-output-tokens <n>] \
+                   [--allowed-data-classes <c1,c2>] [--replace]
 gw-agent run       --authorization-file auth.json --workdir <repository root> --profile <name> \
                    --task-file task.json --result-file result.json --audit-file audit.jsonl
 gw-agent resume    <session_id> (same flags as run)
@@ -46,10 +50,50 @@ gw-agent sessions  --json
 gw-agent end       <session_id> [--reason ended|task_terminal]
 ```
 
-All five commands accept `--state-dir`, default `$GW_AGENT_STATE_DIR` or
+All six commands accept `--state-dir`, default `$GW_AGENT_STATE_DIR` or
 `~/.local/state/api-agent-gateway`. They also accept `--profiles-file`, default
 `$GW_AGENT_PROFILES` or `<state-dir>/profiles.json`. For `run` and `resume`,
 stdout is not part of the contract. `sessions` and `end` print one JSON object.
+
+## Quickstart (install, setup, authorize, run)
+
+1. **Install:**
+
+   ```sh
+   python -m pip install .
+   ```
+
+2. **Setup a profile:**
+
+   ```sh
+   gw-agent setup
+   ```
+
+   Pass any of `--profile`, `--adapter`, `--base-url`, `--model`, `--auth-env`
+   (or `--no-auth-env` for a local model that needs no key),
+   `--context-cap-tokens`, `--max-output-tokens`, and `--allowed-data-classes`,
+   or answer the terminal prompts for any missing fields. Only the **name** of
+   the environment variable belongs in `--auth-env` (never the API key itself).
+   The command validates the profile with the same rules as `run`, keeps any
+   other existing profiles, refuses to overwrite an existing profile of the same
+   name unless `--replace` is given, and writes the file atomically with mode
+   `0600`.
+
+3. **Authorize a run:**
+
+   If your profile uses an API key, export it in the named environment variable
+   (for example `export OPENAI_API_KEY=...`), then create an authorization record:
+
+   ```sh
+   gw-agent authorize --authorization-file auth.json --profile <name> --task-file task.json
+   ```
+
+4. **Run:**
+
+   ```sh
+   gw-agent run --authorization-file auth.json --workdir <repository root> --profile <name> \
+     --task-file task.json --result-file result.json --audit-file audit.jsonl
+   ```
 
 ## Authorization record (run and resume)
 
