@@ -13,6 +13,7 @@ from .command_test_guard import REFUSAL_CODE as TEST_REFUSAL_CODE
 from .command_test_guard import REFUSAL_MESSAGE as TEST_REFUSAL_MESSAGE
 from .command_test_guard import starts_test_runner
 from .confine import ConfinementError, ConfinementViolation, Workspace, _oserror
+from .screen import Screener
 
 TOOL_SCHEMAS = [
     {'type': 'function', 'function': {
@@ -111,6 +112,7 @@ class ToolExecutor:
     def __init__(self, workspace: Workspace, max_result_bytes: int):
         self.ws = workspace
         self.max_result_bytes = max_result_bytes
+        self.screener = Screener()
 
     def _fit(self, payload: dict) -> str:
         text = json.dumps(payload, ensure_ascii=False)
@@ -154,6 +156,16 @@ class ToolExecutor:
         return ToolOutcome(self._fit({'path': rel, 'entries': entries, 'truncated': truncated}),
                            'list_dir', True, path=rel)
 
+    def _file_result(self, tool: str, path: str, payload: dict) -> ToolOutcome:
+        # JSON escaping hides quoted assignments and whole-line matches.
+        screened, count = self.screener.obj(payload)
+        try:
+            outcome = ToolOutcome(self._fit(screened), tool, True, path=path)
+        except ConfinementError as exc:
+            outcome = _error(tool, exc.code, exc.message, path)
+        outcome.extra['redactions'] = count
+        return outcome
+
     def _read_file(self, args: dict) -> ToolOutcome:
         rel, text = self.ws.read_text(args['path'])
         lines = text.splitlines(keepends=True)
@@ -169,7 +181,7 @@ class ToolExecutor:
                    'truncated': end < len(lines), 'content': ''.join(chunk)}
         if not chunk and start <= len(lines):
             raise ConfinementError('RESULT_TOO_LARGE', 'a single line exceeds the result cap')
-        return ToolOutcome(self._fit(payload), 'read_file', True, path=rel)
+        return self._file_result('read_file', rel, payload)
 
     def _grep(self, args: dict) -> ToolOutcome:
         pattern = args['pattern']
@@ -181,8 +193,7 @@ class ToolExecutor:
         while results and len(json.dumps({'matches': results}).encode('utf-8')) + 128 > self.max_result_bytes:
             results = results[:len(results) // 2]
             truncated = True
-        return ToolOutcome(self._fit({'matches': results, 'truncated': truncated}), 'grep', True,
-                           path=args.get('path', ''))
+        return self._file_result('grep', args.get('path', ''), {'matches': results, 'truncated': truncated})
 
     def _apply_edit(self, args: dict) -> ToolOutcome:
         rel = self.ws.apply_edit(args['path'], args.get('old'), args['new'], args.get('create', False))

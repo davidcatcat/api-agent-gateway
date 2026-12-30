@@ -153,9 +153,9 @@ the task file, applies the same profiles-file safety check as `run` and `resume`
 can only read because it holds no API key), parses the profile, and checks that
 `data_class` is allowed by the profile. It neither reads nor displays the API
 key, and escapes control characters from the task file before printing the task
-ID, goal, readable and writable paths, whether shell commands are allowed, data
-class, `egress_basis`, budgets, and the profile name, address (`base_url`) and
-model.
+ID, goal, readable and writable paths, whether shell commands are allowed,
+whether test runs are allowed, data class, `egress_basis`, budgets, and the
+profile name, address (`base_url`) and model.
 
 Only after the person types `yes` on an interactive terminal does it write a
 new authorization record with mode `0600` (existing files are never

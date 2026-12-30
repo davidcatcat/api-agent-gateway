@@ -50,6 +50,7 @@ def _format_summary(task: Task, profile: Profile, session_id: Optional[str]) -> 
         f'Read paths:     {read_paths}',
         f'Write paths:    {write_paths}',
         f'Shell commands: {"allowed" if task.allow_commands else "not allowed"}',
+        f'Test runs:      {"allowed" if task.allow_test_runs else "not allowed"}',
         f'Data class:     {_sanitize_terminal_text(task.data_class)}',
         f'Egress basis:   {_sanitize_terminal_text(task.egress_basis)}',
         f'Budgets:        {budgets}',

@@ -214,6 +214,7 @@ class AgentLoop:
         self.adapter = adapter
         self.audit = audit
         self.screener = screener
+        self.executor.screener = screener
         self.hist = history
         self.clock = clock
         self.persist = persist
@@ -483,7 +484,7 @@ class AgentLoop:
                         outcome = self.executor.execute(name, call['function']['arguments'])
                     outcome_content = outcome.content
                 content, n = self.screener.text(outcome_content)
-                if outcome and outcome.tool == 'run_command':
+                if outcome:
                     n += outcome.extra.get('redactions', 0)
                 if len(content.encode('utf-8')) > self.b['max_tool_result_bytes']:
                     raise BudgetExceeded('TOOL_RESULT_BYTES_EXCEEDED')
