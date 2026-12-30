@@ -1,25 +1,44 @@
-# API Agent Gateway (`gw-agent`), phase 1
+# API Agent Gateway (`gw-agent`)
 
 A standalone tool that runs a bounded agent loop against an API-only chat model
-inside one working directory. File tools are confined to declared paths. Design:
-[api-agent-gateway-design-20261102.md](https://github.com/davidcatcat/davidcattoolsproject/blob/main/docs/reports/api-agent-gateway-design-20261102.md)
-(section numbers below refer to it).
+inside one Git working directory. File tools are confined to declared paths.
+Python 3.11 or newer, standard library only. MIT licence.
 
-**Status: just moved into its own repository; no release yet.** The tests use a
-local fake server only. Today llmtool is the caller that writes the required
-authorization record; a way to do this without llmtool is planned. The package
-does not import llmtool, and llmtool does not import it. The only coupling between
-them is the CLI/JSON contract below. Python ≥ 3.11, stdlib only.
+**Status: no release yet.** What works today and what does not:
+
+- One API format works: OpenAI-compatible Chat Completions with tool calls
+  (`openai-chat-tools`). Other formats are planned.
+- Every run needs an authorization record written by the caller (below). There is
+  no command yet that writes one for you.
+- The automatic tests use a local fake server. They do not show that a
+  particular provider or model works.
+
+The gateway started as a part of
+[llmtool](https://github.com/davidcatcat/davidcattoolsproject), which is one
+possible caller. Neither imports the other: the command line and the JSON files
+below are the whole contract. The
+[original design](https://github.com/davidcatcat/davidcattoolsproject/blob/main/docs/reports/api-agent-gateway-design-20261102.md)
+is background; where it differs, this page is current.
+
+## Install and test
+
+From a checkout:
 
 ```sh
-python -m api_agent_gateway --help
+python -m pip install .
+gw-agent --help
+```
+
+The tests need no installation and no network:
+
+```sh
 PYTHONDONTWRITEBYTECODE=1 python -B -m unittest discover -s tests
 ```
 
 ## Commands
 
 ```
-gw-agent run    --authorization-file auth.json --workdir <D6 root> --profile <name> \
+gw-agent run    --authorization-file auth.json --workdir <repository root> --profile <name> \
                 --task-file task.json --result-file result.json --audit-file audit.jsonl
 gw-agent resume <session_id> (same flags as run)
 gw-agent sessions --json
@@ -33,10 +52,10 @@ stdout is not part of the contract. `sessions` and `end` print one JSON object.
 
 ## Authorization record (run and resume)
 
-The gateway never decides on its own that egress is authorized. llmtool
-re-checks the dispatch policy, the `egress_basis` (not withdrawn, expired or
-superseded), the data class, the profile and that the Task is not terminal, then
-writes a fresh record and passes it with `--authorization-file`. Both `run` and
+The gateway never decides on its own that data may be sent to the model. The
+caller decides that for this task, profile, data class and `egress_basis` (the
+reason why sending is allowed), then writes a fresh record and passes it with
+`--authorization-file`. Both `run` and
 `resume` require it, and both validate it before any provider call:
 
 ```json
@@ -70,7 +89,7 @@ of the record is bound in the audit header (`authorization_sha256`).
 | `read_paths[]`, `write_paths[]` | Relative files. A trailing `/` means a subtree. `.`, `..`, absolute paths and `.git` are refused. Write paths are also readable. |
 | `egress_basis` | Required and non-empty (`EGRESS_BASIS_MISSING`), and must match the authorization record. |
 | `data_class` | Must be listed in the profile's `allowed_data_classes`. |
-| `budgets` | All of `max_turns`, `max_input_tokens`, `max_output_tokens`, `max_wall_seconds`, `max_tool_result_bytes`, `max_sent_bytes`, as integers. Budgets apply to each invocation. |
+| `budgets` | Required integers: `max_turns`, `max_wall_seconds`, `max_tool_result_bytes`, `max_sent_bytes`. Budgets apply to each invocation. `max_input_tokens` and `max_output_tokens` are still accepted but never stop a run. |
 | `findings[]` | Optional review findings for a repair round |
 | `allow_commands` | Optional boolean. Only `true` enables `run_command`. |
 
@@ -80,7 +99,7 @@ Unknown keys are refused (`TASK_INVALID`).
 
 Set `"allow_commands": true` in task.json and authorize the resulting scope
 to offer `run_command` alongside the five standard tools. Omission and
-`false` preserve the original scope digest and tool set. llmtool leaves it off.
+`false` preserve the original scope digest and tool set.
 
 **Commands run with the rights of the gateway process.** The caller's
 sandbox is the security boundary. File-tool path checks do not constrain
@@ -130,15 +149,14 @@ Enabled invocations list screened command strings in start order in
   key is read at run time and never stored. It is also screened as a literal.
 - **`session_expiry_hours`:** at most 72.
 - **`request_extra`:** carries provider-specific switches, such as thinking
-  on/off, until phase 0 decides them. For example,
+  on/off. For example,
   `{"chat_template_kwargs":{"enable_thinking":false}}` is sent unchanged on
   every request. It cannot override `model`, `messages`, `tools`, `tool_choice`,
   `max_tokens` or `stream`. The profile digest includes this object, so changing
   it prevents resuming a session created with the prior profile.
-- **Output budget:** with thinking enabled, start with `max_output_tokens: 16384`
-  and set the task's `max_output_tokens` budget to cover the expected replies
-  and any budgeted truncation re-prompts. Thinking tokens count toward the
-  provider's output limit and the gateway's output-token budget.
+- **`max_output_tokens`:** the limit for one reply, sent as `max_tokens`. With
+  thinking enabled, start with 16384: thinking tokens count toward the
+  provider's output limit.
 - **`max_length_retries`:** integer from 0 through 5, default 2. A response
   ending with `finish_reason: "length"` is audited, but its assistant message
   and any partial tool calls are discarded. The gateway adds a fixed user
@@ -146,7 +164,7 @@ Enabled invocations list screened command strings in start order in
   any non-length response resets it. Once the configured retries are exceeded,
   the run ends with `BUDGET_EXCEEDED` / `OUTPUT_TRUNCATED` (exit 6). A retry is
   a budgeted turn, never a fallback model.
-- **`adapter`:** `text-tools` is refused with `ADAPTER_NOT_IMPLEMENTED` in phase 1.
+- **`adapter`:** `text-tools` is refused with `ADAPTER_NOT_IMPLEMENTED`.
 - **File safety:** the profiles file must be a regular file owned by the
   current user and not writable by group or others (`PROFILES_UNSAFE`).
 - **Timeout:** `timeout_seconds` is a total deadline per call, including a
@@ -163,17 +181,17 @@ holds `status`, `code`, `session_id`, `run_id`, `task_id`, `changed_paths[]`,
 |---|---|
 | `DONE` | 0 |
 | `BLOCKED` (`MODEL_REPORTED_BLOCKED`, `NO_TOOL_CALL`) | 3 |
-| `MODEL_ERROR` (`HTTP_<n>`, `HTTP_REDIRECT_REFUSED`, `MALFORMED_RESPONSE`, `TIMEOUT`, `TRANSPORT_ERROR`, `AUTH_ENV_MISSING`, …) | 4 |
+| `MODEL_ERROR` (`HTTP_<n>`, `HTTP_REDIRECT_REFUSED`, `MALFORMED_RESPONSE`, `TIMEOUT`, `NETWORK_TIMEOUT`, `TRANSPORT_ERROR`, `AUTH_ENV_MISSING`, …) | 4 |
 | `POLICY_REFUSED` (`EGRESS_BASIS_MISSING`, `RUN_AUTHORIZATION_INVALID`, `DATA_CLASS_NOT_AUTHORIZED`, `SOURCE_SHA_MISMATCH`, `CONFINEMENT_VIOLATION`, `EGRESS_SCREEN_RESIDUAL`, `SESSION_*`, …) | 5 |
-| `BUDGET_EXCEEDED` (`TURN_BUDGET_EXCEEDED`, `INPUT_TOKEN_BUDGET_EXCEEDED`, `OUTPUT_TOKEN_BUDGET_EXCEEDED`, `OUTPUT_TRUNCATED`, `WALL_TIME_EXCEEDED`, `SENT_BYTES_EXCEEDED`, `TOOL_RESULT_BYTES_EXCEEDED`, `CONTEXT_EXHAUSTED`) | 6 |
+| `BUDGET_EXCEEDED` (`TURN_BUDGET_EXCEEDED`, `OUTPUT_TRUNCATED`, `WALL_TIME_EXCEEDED`, `SENT_BYTES_EXCEEDED`, `TOOL_RESULT_BYTES_EXCEEDED`, `CONTEXT_EXHAUSTED`) | 6 |
 | usage error (no result file) | 2 |
 | internal error | 1 |
 
 Each budget has its own `code`. Length re-prompts are the only retry: they use
-the same configured model and consume the ordinary turn, input, output, sent
-byte and wall-time budgets. No fallback model is ever used.
+the same configured model and consume the ordinary turn, sent-byte and wall-time
+budgets. No fallback model is ever used.
 
-## Sessions (section 5.1)
+## Sessions
 
 - **Binding.** A session is bound to:
   - the workdir identity (device and inode);
@@ -188,7 +206,7 @@ byte and wall-time budgets. No fallback model is ever used.
   - lock, then workdir, profile and task (`SESSION_WORKDIR_MISMATCH`,
     `SESSION_PROFILE_MISMATCH`, `SESSION_TASK_MISMATCH`);
   - scope (`SESSION_SCOPE_CHANGED`);
-  - the llmtool authorization record (`SESSION_AUTHORIZATION_INVALID`);
+  - the authorization record (`SESSION_AUTHORIZATION_INVALID`);
   - `HEAD` == `source_sha`, and `HEAD` descends from the recorded HEAD
     (`SESSION_HEAD_NOT_DESCENDANT`).
 
@@ -201,8 +219,8 @@ byte and wall-time budgets. No fallback model is ever used.
 - **Storage.**
   - State lives under the state directory: directories are 0700, files 0600.
     The state directory must not be inside a Git worktree.
-  - Deletion happens on `end`, on `end --reason task_terminal` (llmtool calls
-    this when the Task becomes terminal), and on expiry. Expiry is checked on
+  - Deletion happens on `end`, on `end --reason task_terminal` (for a
+    caller whose task is finished for good), and on expiry. Expiry is checked on
     every gateway start and by `sessions`.
   - Deletion leaves only a content-free tombstone.
 - **Screening.** Every provider call screens the complete serialized request,
@@ -216,7 +234,7 @@ byte and wall-time budgets. No fallback model is ever used.
   - Each compaction is recorded in the audit chain. If the request still does
     not fit, the run ends with `CONTEXT_EXHAUSTED`.
 
-## Confinement (section 4.2)
+## Confinement
 
 - **Paths.** The workdir is opened once as a directory descriptor. Each
   component is opened with `O_NOFOLLOW` relative to its parent descriptor. The
@@ -238,7 +256,7 @@ byte and wall-time budgets. No fallback model is ever used.
   - If an identity changes, the run ends with `CONFINEMENT_VIOLATION`.
   - A new file's parent directory must already exist.
 
-## Audit log (section 4.5)
+## Audit log
 
 - **Creation.** The log is created with `O_CREAT|O_EXCL|O_NOFOLLOW`, mode 0600,
   outside the workdir.
@@ -260,11 +278,10 @@ byte and wall-time budgets. No fallback model is ever used.
 - **Limit.** The chain detects tampering after the fact. It does not protect
   against the same UID rewriting the whole log.
 
-## Screening (section 4.3)
+## Screening
 
 - **Order.** Screening happens after authorization, never instead of it. The
-  minimal credential-shape set is copied from llmtool's diagnostics patterns,
-  not imported. It covers:
+  set of credential shapes is small. It covers:
   - private-key blocks, including a block with no END marker and bare PEM body
     lines;
   - AWS access keys, `sk-` keys, GitHub tokens and Slack tokens;
@@ -275,22 +292,21 @@ byte and wall-time budgets. No fallback model is ever used.
 - **Residual check.** A residual check runs on the serialized body. If a match
   remains, the run is refused with `EGRESS_SCREEN_RESIDUAL`.
 
-## Phase 1 limits (deferred)
+## Known limits
 
-- **`text-tools` adapter:** stub only. Phase 0 probes decide whether it is
-  needed.
+- **`text-tools` adapter:** not implemented.
 - **Data-class content classification:** none. `data_class` is enforced as an
   authorization check against the profile. Read scope and credential screening
   are the content controls. Other "outside the data class" detection, such as
   customer data, is not attempted.
-- **Not done in phase 1:**
+- **Not done:**
   - no streaming;
   - compaction uses no model-written summary;
   - the gateway does not create directories.
 - **Budgets:** apply to each invocation. They are not cumulative across a
   session's rounds. `scope_digest` stops any change to the ceilings, but total
-  spend over many repair rounds is bounded only by how many rounds llmtool
-  starts. Whether to make them per session is an open decision.
+  spend over many repair rounds is bounded only by how many rounds the
+  caller starts.
 - **Concurrent same-UID attacker:** if another local process moves a parent
   directory out of the workdir during an edit, the write can land in the moved
   directory. The re-verification detects this and ends the run with
