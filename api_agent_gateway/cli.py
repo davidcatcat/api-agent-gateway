@@ -1,4 +1,4 @@
-"""``gw-agent`` command line: run, resume, sessions, end."""
+"""``gw-agent`` command line: authorize, run, resume, sessions, end."""
 from __future__ import annotations
 
 import argparse
@@ -7,7 +7,6 @@ import json
 import os
 import re
 import secrets
-import stat
 import subprocess
 import sys
 import time
@@ -17,6 +16,7 @@ from . import __version__
 from .adapters import make_adapter
 from .agent import AgentLoop, add_resume_round, new_history
 from .audit import AuditError, AuditLog, is_int, sha256_hex
+from .authorize import check_private_file as _check_private_file, run_authorize
 from .confine import ConfinementError, Workspace
 from .contract import (EXIT_CODES, EXIT_INTERNAL, EXIT_USAGE, MODEL_ERROR, POLICY_REFUSED, SCHEMA_VERSION,
                        Profile, Refusal, Task, outside, parse_profile, parse_task, read_json_file,
@@ -56,6 +56,12 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument('--result-file', required=True)
         p.add_argument('--audit-file', required=True)
         common(p)
+    p = sub.add_parser('authorize')
+    p.add_argument('--authorization-file', required=True)
+    p.add_argument('--profile', required=True)
+    p.add_argument('--task-file', required=True)
+    p.add_argument('--session-id')
+    common(p)
     p = sub.add_parser('sessions')
     p.add_argument('--json', action='store_true', required=True)
     common(p)
@@ -132,16 +138,6 @@ def _check_authorization(path: str, sid: Optional[str], meta: Optional[dict], ta
             or obj.get('profile') != profile.name):
         raise bad
     return sha256_hex(raw)
-
-
-def _check_private_file(path: str) -> None:
-    """The profiles file chooses base_url: it must be ours and not writable by others."""
-    try:
-        st = os.lstat(path)
-    except OSError as exc:
-        raise Refusal(POLICY_REFUSED, 'PROFILES_UNREADABLE') from exc
-    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o022:
-        raise Refusal(POLICY_REFUSED, 'PROFILES_UNSAFE')
 
 
 class Invocation:
@@ -359,6 +355,18 @@ def main(argv: Optional[list[str]] = None, *, env: Optional[Mapping[str, str]] =
         return EXIT_USAGE if exc.code else 0
     if args.command in ('sessions', 'end'):
         return _simple(args, env, clock)
+    if args.command == 'authorize':
+        state_dir = args.state_dir or _default_state_dir(env)
+        profiles_path = (args.profiles_file or env.get('GW_AGENT_PROFILES')
+                         or os.path.join(state_dir, 'profiles.json'))
+        return run_authorize(
+            authorization_file=args.authorization_file,
+            profile_name=args.profile,
+            task_file=args.task_file,
+            profiles_path=profiles_path,
+            session_id=args.session_id,
+            clock=clock,
+        )
     return Invocation(args, env, clock, hook=workspace_hook).execute()
 
 
