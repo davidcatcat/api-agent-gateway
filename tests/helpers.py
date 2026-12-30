@@ -76,6 +76,7 @@ class FakeServer:
     def __init__(self):
         self.script: list = []
         self.requests: list[dict] = []
+        self.paths: list[str] = []
         self.raw: list[bytes] = []
         self.headers: list[dict] = []
         server = self
@@ -87,6 +88,7 @@ class FakeServer:
             def do_POST(self):
                 length = int(self.headers.get('Content-Length', '0'))
                 data = self.rfile.read(length)
+                server.paths.append(self.path)
                 server.raw.append(data)
                 server.headers.append(dict(self.headers))
                 body = json.loads(data)

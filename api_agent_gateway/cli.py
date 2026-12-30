@@ -58,7 +58,7 @@ def _parser() -> argparse.ArgumentParser:
         common(p)
     p = sub.add_parser('setup')
     p.add_argument('--profile')
-    p.add_argument('--adapter')
+    p.add_argument('--adapter', help='openai-chat-tools (default) or anthropic-messages')
     p.add_argument('--base-url')
     p.add_argument('--model')
     auth_group = p.add_mutually_exclusive_group()

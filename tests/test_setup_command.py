@@ -48,6 +48,22 @@ class SetupCommandTests(GatewayCase):
         self.assertEqual(parsed.context_cap_tokens, 65536)
         self.assertEqual(parsed.max_output_tokens, 4096)
 
+    def test_messages_by_flags_and_prompts(self):
+        options = ['--profile', '--adapter', '--base-url', '--model', '--auth-env',
+                   '--context-cap-tokens', '--max-output-tokens', '--allowed-data-classes']
+        values = ['messages', 'anthropic-messages', self.profile['base_url'], 'example-model',
+                  'GW_PROVIDER_ENV_NAME', '65536', '4096', 'synthetic']
+        flags = [item for pair in zip(options, values) for item in pair]
+        for name, args, answers in [('flags', flags, ''), ('questions', [], '\n'.join(values) + '\n')]:
+            target = os.path.join(self.tmp, name + '.json')
+            code, _, err = self._run_setup(['--profiles-file', target, *args], stdin_text=answers)
+            self.assertEqual(code, 0, err)
+            with open(target, encoding='utf-8') as fh:
+                parsed = parse_profile(json.load(fh), 'messages')
+            self.assertEqual(parsed.adapter, 'anthropic-messages')
+            self.assertEqual(parsed.base_url, self.profile['base_url'])
+            self.assertEqual(parsed.auth_env, 'GW_PROVIDER_ENV_NAME')
+
     def test_adds_profile_alongside_existing_without_changing_existing(self):
         os.chmod(self.profiles_path, 0o600)
         with open(self.profiles_path, 'r', encoding='utf-8') as fh:
