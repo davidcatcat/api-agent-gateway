@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import errno
 import http.client
+import io
 import json
 import ssl
 import time
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
@@ -82,6 +84,44 @@ def _usage(raw: Any) -> Optional[dict]:
     return {'input_tokens': pt, 'output_tokens': ct}
 
 
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise ModelError('TIMEOUT')
+    return remaining
+
+
+class _DeadlineReader(io.RawIOBase):
+    """Limit each socket read, including repeated reads inside readline()."""
+
+    def __init__(self, raw, sock, deadline: float):
+        self._raw = raw
+        self._sock = sock
+        self._deadline = deadline
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        self._sock.settimeout(_remaining(self._deadline))
+        return self._raw.readinto(buffer)
+
+    def close(self):
+        try:
+            self._raw.close()
+        finally:
+            super().close()
+
+
+class _DeadlineResponse(http.client.HTTPResponse):
+    def __init__(self, sock, *args, deadline: float, **kwargs):
+        super().__init__(sock, *args, **kwargs)
+        # Before begin() parses the status, put the deadline below buffering.
+        # Keep the original socket file alive even when getresponse() hands
+        # ownership of a Connection: close response to the caller.
+        self.fp = io.BufferedReader(_DeadlineReader(self.fp.detach(), sock, deadline))
+
+
 class _JsonTransport:
     """Post already screened bytes and return the decoded JSON object."""
 
@@ -100,20 +140,20 @@ class _JsonTransport:
         else:
             conn = http.client.HTTPConnection(self._host, self._port, timeout=timeout)
         headers = {'Content-Type': 'application/json', 'Accept': 'application/json', **self._headers}
+        resp = None
         try:
             deadline = time.monotonic() + timeout
             conn.request('POST', self._path, body=body_bytes, headers=headers)
+            _remaining(deadline)
+            if getattr(conn, 'sock', None) is not None:
+                conn.response_class = partial(_DeadlineResponse, deadline=deadline)
             resp = conn.getresponse()
             status = resp.status
-            # Total deadline: a server dripping bytes cannot stretch the wall budget.
+            _remaining(deadline)
             chunks, total = [], 0
             while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise ModelError('TIMEOUT')
-                if conn.sock is not None:
-                    conn.sock.settimeout(remaining)
                 chunk = resp.read1(65536)
+                _remaining(deadline)
                 if not chunk:
                     break
                 chunks.append(chunk)
@@ -132,7 +172,11 @@ class _JsonTransport:
                 code = 'TRANSPORT_ERROR'
             raise ModelError(code) from exc
         finally:
-            conn.close()
+            try:
+                if resp is not None and hasattr(resp, 'close'):
+                    resp.close()
+            finally:
+                conn.close()
         if 300 <= status < 400:
             raise ModelError('HTTP_REDIRECT_REFUSED')
         if status != 200:
