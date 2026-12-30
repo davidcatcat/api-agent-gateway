@@ -33,6 +33,10 @@ class _Adapter:
         self.script = list(script)
         self.calls = 0
 
+    def build_request(self, messages, tools, max_tokens):
+        return {'model': 'synthetic-model', 'messages': messages, 'tools': tools,
+                'tool_choice': 'auto', 'max_tokens': max_tokens, 'stream': False}
+
     def call(self, data, timeout):
         self.calls += 1
         item = self.script.pop(0)

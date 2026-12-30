@@ -223,10 +223,7 @@ class AgentLoop:
 
     # -- request construction -------------------------------------------------
     def _body(self, max_tokens: int) -> dict:
-        body = {'model': self.profile.model, 'messages': messages(self.hist), 'tools': self.schemas,
-                'tool_choice': self.profile.tool_choice, 'max_tokens': max_tokens, 'stream': False}
-        body.update(self.profile.request_extra)
-        return body
+        return self.adapter.build_request(messages(self.hist), self.schemas, max_tokens)
 
     @staticmethod
     def _estimate(data: bytes) -> int:

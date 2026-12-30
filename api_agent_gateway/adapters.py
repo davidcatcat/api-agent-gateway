@@ -82,19 +82,18 @@ def _usage(raw: Any) -> Optional[dict]:
     return {'input_tokens': pt, 'output_tokens': ct}
 
 
-class OpenAIChatTools:
-    name = 'openai-chat-tools'
+class _JsonTransport:
+    """Post already screened bytes and return the decoded JSON object."""
 
-    def __init__(self, profile: Profile, api_key: Optional[str]):
-        self.profile = profile
+    def __init__(self, url: str, api_key: Optional[str]):
         self._api_key = api_key
-        parts = urlsplit(profile.base_url)
+        parts = urlsplit(url)
         self._scheme = parts.scheme
         self._host = parts.hostname
         self._port = parts.port
-        self._path = (parts.path or '') + '/chat/completions'
+        self._path = parts.path
 
-    def call(self, body_bytes: bytes, timeout: float) -> ModelReply:
+    def post(self, body_bytes: bytes, timeout: float) -> dict:
         if self._scheme == 'https':
             conn: http.client.HTTPConnection = http.client.HTTPSConnection(
                 self._host, self._port, timeout=timeout, context=ssl.create_default_context())
@@ -148,6 +147,25 @@ class OpenAIChatTools:
             raise ModelError('MALFORMED_RESPONSE') from exc
         if not isinstance(obj, dict):
             raise ModelError('MALFORMED_RESPONSE')
+        return obj
+
+
+class OpenAIChatTools:
+    name = 'openai-chat-tools'
+
+    def __init__(self, profile: Profile, api_key: Optional[str]):
+        self.profile = profile
+        self._transport = _JsonTransport(profile.base_url + '/chat/completions', api_key)
+
+    def build_request(self, messages: list[dict], tools: list[dict], max_tokens: int) -> dict:
+        """Session messages and tool schemas already match the chat format."""
+        body = {'model': self.profile.model, 'messages': messages, 'tools': tools,
+                'tool_choice': self.profile.tool_choice, 'max_tokens': max_tokens, 'stream': False}
+        body.update(self.profile.request_extra)
+        return body
+
+    def call(self, body_bytes: bytes, timeout: float) -> ModelReply:
+        obj = self._transport.post(body_bytes, timeout)
         choices = obj.get('choices')
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise ModelError('MALFORMED_RESPONSE')
