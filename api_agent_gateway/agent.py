@@ -136,6 +136,38 @@ def _describe(group: list[dict]) -> str:
     return ', '.join(acts) or 'assistant text'
 
 
+def _preferred_reads(groups: list[list[dict]], write_paths: list[str]) -> set[int]:
+    """Reconstruct the latest usable reads from stored tool replies, including the newest group."""
+    if not write_paths:
+        return set()
+    files = set(write_paths)
+    subtrees = tuple(p for p in write_paths if p.endswith('/'))
+    latest = {}
+    for i, group in enumerate(groups):
+        names = {call['id']: call['function']['name']
+                 for msg in group for call in msg.get('tool_calls') or []}
+        for msg in group:
+            if msg.get('role') != 'tool':
+                continue
+            name = names.get(msg.get('tool_call_id'))
+            if name not in ('read_file', 'apply_edit'):
+                continue
+            try:
+                result = json.loads(msg['content'])
+            except (ValueError, TypeError, RecursionError):
+                continue
+            if not isinstance(result, dict) or 'error' in result:
+                continue
+            path = result.get('path')
+            if not isinstance(path, str) or not (path in files or path.startswith(subtrees)):
+                continue
+            if name == 'apply_edit' and result.get('ok') is True:
+                latest.pop(path, None)
+            elif name == 'read_file' and isinstance(result.get('content'), str):
+                latest[path] = i
+    return set(latest.values())
+
+
 def _reason(value: Optional[str]) -> Optional[str]:
     """Provider text never enters the audit log: allow-list finish reasons."""
     if value is None:
@@ -246,14 +278,29 @@ class AgentLoop:
         groups = self.hist['groups']
         pinned = self.hist.get('pinned')
         removable = [i for i in range(len(groups) - 1) if i != pinned]
+        preferred = _preferred_reads(groups, self.task.write_paths).intersection(removable)
+        removable.sort(key=preferred.__contains__)
         removed_msgs = 0
-        notes = []
+        notes = {}
+        prior = self.hist.get('summary') or ''
+
+        def summary():
+            # Describe omitted exchanges in conversation order, regardless of removal order.
+            text = ('EARLIER CONVERSATION (compacted by the gateway; file contents omitted). '
+                    'Earlier activity: ' + '; '.join(notes[j] for j in sorted(notes)))
+            if prior:
+                text = prior + '\n' + text
+            return self.screener.text(text[-SUMMARY_MAX_CHARS:])
+
         for i in removable:
-            notes.append(_describe(groups[i]))
+            notes[i] = _describe(groups[i])
             removed_msgs += len(groups[i])
             groups[i] = None
             trial = [g for g in groups if g is not None]
             saved, self.hist['groups'] = self.hist['groups'], trial
+            if preferred:
+                # Account for the summary before deciding that a preferred read can stay.
+                self.hist['summary'], redactions = summary()
             fits = self._fits(max_tokens)
             self.hist['groups'] = saved
             if fits:
@@ -266,13 +313,10 @@ class AgentLoop:
                 if i == pinned:
                     new_pinned = len(new_groups)
                 new_groups.append(g)
-            prior = self.hist.get('summary') or ''
-            text = ('EARLIER CONVERSATION (compacted by the gateway; file contents omitted). '
-                    'Earlier activity: ' + '; '.join(notes))
-            if prior:
-                text = prior + '\n' + text
-            text = text[-SUMMARY_MAX_CHARS:]
-            text, redactions = self.screener.text(text)
+            if preferred:
+                text = self.hist['summary']
+            else:
+                text, redactions = summary()
             self.hist.update(groups=new_groups, pinned=new_pinned, summary=text)
             self.audit.append('compaction', turn=self.turns, removed_messages=removed_msgs,
                               summary_bytes=len(text.encode('utf-8')), summary_sha256=sha256_hex(text),
