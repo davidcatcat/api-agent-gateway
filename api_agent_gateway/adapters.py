@@ -9,6 +9,7 @@ import errno
 import http.client
 import io
 import json
+import socket
 import ssl
 import time
 from dataclasses import dataclass
@@ -122,6 +123,64 @@ class _DeadlineResponse(http.client.HTTPResponse):
         self.fp = io.BufferedReader(_DeadlineReader(self.fp.detach(), sock, deadline))
 
 
+def _create_connection(address, deadline: float, source_address=None):
+    host, port = address
+    last_exc = None
+    for af, socktype, proto, _canonname, sa in socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM):
+        rem = _remaining(deadline)
+        sock = None
+        try:
+            sock = socket.socket(af, socktype, proto)
+            sock.settimeout(rem)
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(sa)
+            return sock
+        except OSError as exc:
+            last_exc = exc
+            if sock is not None:
+                sock.close()
+        except BaseException:
+            if sock is not None:
+                sock.close()
+            raise
+    if last_exc is not None:
+        raise last_exc
+    raise OSError('getaddrinfo returns an empty list')
+
+
+class _DeadlineSSLContext:
+    def __init__(self, context, deadline: float):
+        self._context = context
+        self._deadline = deadline
+
+    def wrap_socket(self, sock, *args, **kwargs):
+        sock.settimeout(_remaining(self._deadline))
+        return self._context.wrap_socket(sock, *args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._context, name)
+
+
+def _attach_deadline(conn, deadline: float) -> None:
+    if hasattr(conn, '_create_connection'):
+        conn._create_connection = lambda address, _timeout=None, source_address=None: _create_connection(
+            address, deadline, source_address)
+    context = getattr(conn, '_context', None)
+    if context is not None:
+        conn._context = _DeadlineSSLContext(context, deadline)
+    orig_send = getattr(conn, 'send', None)
+    if callable(orig_send):
+        def _deadline_send(data):
+            if getattr(conn, 'sock', None) is None and getattr(conn, 'auto_open', False):
+                conn.connect()
+            sock = getattr(conn, 'sock', None)
+            if sock is not None and hasattr(sock, 'settimeout'):
+                sock.settimeout(_remaining(deadline))
+            return orig_send(data)
+        conn.send = _deadline_send
+
+
 class _JsonTransport:
     """Post already screened bytes and return the decoded JSON object."""
 
@@ -143,6 +202,8 @@ class _JsonTransport:
         resp = None
         try:
             deadline = time.monotonic() + timeout
+            _remaining(deadline)
+            _attach_deadline(conn, deadline)
             conn.request('POST', self._path, body=body_bytes, headers=headers)
             _remaining(deadline)
             if getattr(conn, 'sock', None) is not None:
