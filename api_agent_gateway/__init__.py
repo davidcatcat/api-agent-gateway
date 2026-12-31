@@ -4,4 +4,4 @@ Standalone by design: this package does not import llmtool, and llmtool does
 not import it. The only coupling is the CLI/JSON contract (see README.md).
 """
 
-__version__ = '0.2.0'
+__version__ = '0.2.1'
