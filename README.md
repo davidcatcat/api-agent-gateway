@@ -133,7 +133,13 @@ reason why sending is allowed), then writes a fresh record and passes it with
 - `task_id`, `egress_basis`, `data_class`, `profile`: must equal the task's
   values and the `--profile` in use.
 - `session_id`: `null` (or absent) for `run`; the session ID for `resume`.
+- `task_sha256` (optional): SHA-256 hex digest of the raw `task.json` file
+  bytes.
+- `profile_sha256` (optional): SHA-256 hex digest of the canonical JSON of the
+  selected profile entry.
 
+A record without `task_sha256` or `profile_sha256` stays valid; if either
+field is present with a wrong value, it is refused with the same codes below.
 A missing, malformed, stale or mismatched record is refused with
 `RUN_AUTHORIZATION_INVALID` on `run` and `SESSION_AUTHORIZATION_INVALID` on
 `resume` (exit 5). Without the flag at all, the CLI exits 2 (usage). The SHA-256
@@ -152,17 +158,21 @@ the task file, applies the same profiles-file safety check as `run` and `resume`
 (refusing a file writable by group or others, while accepting a file that others
 can only read because it holds no API key), parses the profile, and checks that
 `data_class` is allowed by the profile. It neither reads nor displays the API
-key, and escapes control characters from the task file before printing the task
-ID, goal, readable and writable paths, whether shell commands are allowed,
-whether test runs are allowed, data class, `egress_basis`, budgets, and the
-profile name, address (`base_url`) and model.
+key, and escapes control characters before printing the mode (`run` or `resume`,
+and the session ID when given), task ID, source commit, goal, acceptance
+criteria, findings, readable and writable paths, whether shell commands are
+allowed (and, when allowed, that shell commands are not limited by the listed
+paths), whether test runs are allowed, data class, `egress_basis`, budgets, and
+the profile name, address (`base_url`) and model.
 
 Only after the person types `yes` on an interactive terminal does it write a
 new authorization record with mode `0600` (existing files are never
-overwritten). Any other answer, end of input, or non-terminal input writes no
-record and exits non-zero. No switch or environment variable skips the
-question. The question informs a person and is no protection against a program
-that runs with the same user rights.
+overwritten). The written record always holds both `task_sha256` and
+`profile_sha256`, so any later change of the task file or the selected profile
+entry needs a new `yes`. Any other answer, end of input, or non-terminal input
+writes no record and exits non-zero. No switch or environment variable skips
+the question. The question informs a person and is no protection against a
+program that runs with the same user rights.
 
 ## task.json
 
@@ -427,6 +437,10 @@ budgets. No fallback model is ever used.
   - When the request plus `max_tokens` would exceed `context_cap_tokens`, older
     turn groups are replaced by a bounded, deterministic, screened summary. That
     summary lists the tool names and paths, not file contents.
+  - Among older turn groups, the latest successful `read_file` for each path in
+    `write_paths` (unless superseded by a later successful `apply_edit` on that
+    path) is removed last; those reads are removed too when the request does
+    not fit otherwise.
   - The contract, the latest findings round and the latest turn are always kept.
   - Each compaction is recorded in the audit chain. If the request still does
     not fit, the run ends with `CONTEXT_EXHAUSTED`.
