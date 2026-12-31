@@ -244,4 +244,11 @@ def stop_group(proc: subprocess.Popen) -> None:
         os.killpg(proc.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+    except PermissionError:
+        # macOS refuses to kill a group whose only member has just exited
+        # while its result is uncollected. Count that command as stopped and
+        # collect its result instead of dropping it; a live group is not
+        # refused, so the error still escapes while the command is running.
+        if proc.poll() is None:
+            raise
     proc.wait()
