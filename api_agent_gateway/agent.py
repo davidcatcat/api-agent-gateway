@@ -465,7 +465,7 @@ class AgentLoop:
                                   request_sha256=sha256_hex(data), redactions=redactions,
                                   served_model='UNKNOWN', usage='UNKNOWN', error=exc.code)
                 raise
-            self.served_model = reply.served_model
+            self.served_model, _ = self.screener.text(reply.served_model)
             msg = reply.message
             if reply.usage is None:
                 self.in_tokens += estimate
@@ -479,7 +479,7 @@ class AgentLoop:
             calls = msg.get('tool_calls') or []
             record = dict(turn=self.turns, request_bytes=len(data),
                           request_sha256=sha256_hex(data), redactions=redactions,
-                          served_model=reply.served_model, usage=reply.usage or 'UNKNOWN',
+                          served_model=self.served_model, usage=reply.usage or 'UNKNOWN',
                           finish_reason=_reason(reply.finish_reason), tool_calls=len(calls),
                           response_sha256=sha256_hex(canonical(msg)))
             if reply.finish_reason == 'length':
