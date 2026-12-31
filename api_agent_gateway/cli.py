@@ -127,6 +127,8 @@ def _check_authorization(path: str, sid: Optional[str], meta: Optional[dict], ta
     ``run`` (sid/meta None) and ``resume`` use the same record format; the
     record must bind this task's computed scope_digest, task_id, egress_basis,
     data_class and profile, and (for resume) the session id.
+    Optional task_sha256 and profile_sha256 bind the raw task file and the
+    canonical selected profile entry. Records without them remain valid.
     """
     bad = Refusal(POLICY_REFUSED, 'SESSION_AUTHORIZATION_INVALID' if sid else 'RUN_AUTHORIZATION_INVALID')
     try:
@@ -142,6 +144,9 @@ def _check_authorization(path: str, sid: Optional[str], meta: Optional[dict], ta
     if not (-AUTH_MAX_SKEW_SECONDS <= now - checked <= AUTH_MAX_AGE_SECONDS):
         raise bad
     if obj.get('scope_digest') != task.scope_digest() or obj.get('task_id') != task.task_id:
+        raise bad
+    if ('task_sha256' in obj and obj['task_sha256'] != task.sha256
+            or 'profile_sha256' in obj and obj['profile_sha256'] != profile.sha256):
         raise bad
     if meta is not None and obj.get('scope_digest') != meta.get('scope_digest'):
         raise bad
