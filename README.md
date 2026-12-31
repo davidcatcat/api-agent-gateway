@@ -496,6 +496,10 @@ budgets. No fallback model is ever used.
   authorization check against the profile. Read scope and credential screening
   are the content controls. Other "outside the data class" detection, such as
   customer data, is not attempted.
+- **Screening guards against accidental sending only.** It knows a small set
+  of text shapes, and a credential written without quotes may not be
+  recognized. A model that may edit files, or that has the optional shell, can
+  find ways to uncover a hidden value. Keep credentials out of the workdir.
 - **Not done:**
   - no streaming;
   - compaction uses no model-written summary;
