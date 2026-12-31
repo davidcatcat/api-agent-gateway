@@ -3,6 +3,7 @@ import errno
 import io
 import os
 import socket
+import ssl
 import sys
 import threading
 import types
@@ -146,6 +147,9 @@ class RequestDeadlineTests(unittest.TestCase):
             return sock
 
         class FakeSSLContext:
+            verify_mode = ssl.CERT_REQUIRED
+            check_hostname = True
+
             def wrap_socket(self, sock, server_hostname=None):
                 events.append(('tls', server_hostname, sock.timeout))
                 now[0] += 1.5
@@ -214,6 +218,9 @@ class RequestDeadlineTests(unittest.TestCase):
                     return sock
 
                 class FakeSSLContext:
+                    verify_mode = ssl.CERT_REQUIRED
+                    check_hostname = True
+
                     def wrap_socket(self, sock, server_hostname=None):
                         events.append(('tls', server_hostname, sock.timeout))
                         return sock
