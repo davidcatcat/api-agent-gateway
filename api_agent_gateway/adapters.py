@@ -9,6 +9,7 @@ import errno
 import http.client
 import io
 import json
+import socket
 import ssl
 import time
 from dataclasses import dataclass
@@ -122,6 +123,65 @@ class _DeadlineResponse(http.client.HTTPResponse):
         self.fp = io.BufferedReader(_DeadlineReader(self.fp.detach(), sock, deadline))
 
 
+class _DeadlineSSLContext:
+    """Refresh the socket timeout right before the TLS handshake."""
+
+    def __init__(self, context: ssl.SSLContext, deadline: float):
+        self._context = context
+        self._deadline = deadline
+
+    def wrap_socket(self, sock, *args, **kwargs):
+        sock.settimeout(_remaining(self._deadline))
+        return self._context.wrap_socket(sock, *args, **kwargs)
+
+
+def _create_connection(address, _timeout, source_address=None, *, deadline: float):
+    """Connect across resolved addresses while sharing the remaining call deadline."""
+    host, port = address
+    err = None
+    for af, socktype, proto, _canonname, sa in socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM):
+        sock = None
+        try:
+            rem = _remaining(deadline)
+            sock = socket.socket(af, socktype, proto)
+            sock.settimeout(rem)
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(sa)
+            return sock
+        except OSError as exc:
+            err = exc
+            if sock is not None:
+                sock.close()
+        except BaseException:
+            if sock is not None:
+                sock.close()
+            raise
+    if err is not None:
+        raise err
+    raise OSError('getaddrinfo returns an empty list')
+
+
+def _send_with_deadline(conn: http.client.HTTPConnection, deadline: float, data) -> None:
+    """Send request bytes while updating the socket timeout before each write."""
+    if conn.sock is None:
+        if conn.auto_open:
+            conn.connect()
+        else:
+            raise http.client.NotConnected()
+    if isinstance(data, str):
+        data = data.encode('iso-8859-1')
+    with memoryview(data) as view, view.cast('B') as byte_view:
+        total = len(byte_view)
+        sent = 0
+        while sent < total:
+            conn.sock.settimeout(_remaining(deadline))
+            n = conn.sock.send(byte_view[sent:])
+            if n == 0:
+                raise OSError('socket connection broken')
+            sent += n
+
+
 class _JsonTransport:
     """Post already screened bytes and return the decoded JSON object."""
 
@@ -143,6 +203,11 @@ class _JsonTransport:
         resp = None
         try:
             deadline = time.monotonic() + timeout
+            if isinstance(conn, http.client.HTTPConnection):
+                conn._create_connection = partial(_create_connection, deadline=deadline)
+                if isinstance(conn, http.client.HTTPSConnection):
+                    conn._context = _DeadlineSSLContext(conn._context, deadline)
+                conn.send = partial(_send_with_deadline, conn, deadline)
             conn.request('POST', self._path, body=body_bytes, headers=headers)
             _remaining(deadline)
             if getattr(conn, 'sock', None) is not None:
