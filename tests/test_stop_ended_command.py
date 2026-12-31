@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import subprocess
 import unittest
+from unittest import mock
 
 import api_agent_gateway.tools as tools_module
 from api_agent_gateway.tools import stop_group
 
-
-def _refuse(_pid: int, _sig: int) -> None:
-    raise PermissionError('Operation not permitted')
+_REFUSAL = PermissionError('Operation not permitted')
 
 
 class StopEndedCommandTests(unittest.TestCase):
@@ -21,15 +20,13 @@ class StopEndedCommandTests(unittest.TestCase):
             start_new_session=True,
         )
         with proc.stdout:
+            # The command has ended, but its result is not collected yet.
             while proc.poll() is None:
                 proc.wait()
-            real_killpg = tools_module.os.killpg
-            self.addCleanup(setattr, tools_module.os, 'killpg', real_killpg)
             # Make the call that ends the group give the refusal macOS gives
-            # for a just-ended group whose result is uncollected, on every
-            # system.
-            tools_module.os.killpg = _refuse
-            stop_group(proc)
+            # for such a group, on every system.
+            with mock.patch.object(tools_module.os, 'killpg', side_effect=_REFUSAL):
+                stop_group(proc)
         self.assertEqual(proc.returncode, 7)
 
     def test_permission_error_for_running_command_escapes_without_waiting(self):
@@ -37,15 +34,14 @@ class StopEndedCommandTests(unittest.TestCase):
             ['python3', '-c', 'import time; time.sleep(60)'],
             start_new_session=True,
         )
-        real_killpg = tools_module.os.killpg
-        self.addCleanup(setattr, tools_module.os, 'killpg', real_killpg)
-        tools_module.os.killpg = _refuse
-        with self.assertRaises(PermissionError):
-            stop_group(proc)
-        # stop_group must not have waited for the command: it is still
-        # running, and only the real kill of its group may end it.
-        self.assertIsNone(proc.poll())
+        # Ends the program this test started; run after the refusal fake is
+        # gone, so it uses the real kill of the group.
         self.addCleanup(stop_group, proc)
+        with mock.patch.object(tools_module.os, 'killpg', side_effect=_REFUSAL):
+            with self.assertRaises(PermissionError):
+                stop_group(proc)
+        # stop_group must not have waited for the command: it is still running.
+        self.assertIsNone(proc.poll())
 
 
 if __name__ == '__main__':
