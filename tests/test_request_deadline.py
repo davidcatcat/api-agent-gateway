@@ -102,8 +102,8 @@ class RequestDeadlineTests(unittest.TestCase):
         sock1.close.assert_called_once()
         self.assertEqual(sock2.settimeout.call_args_list, [mock.call(7.0), mock.call(5.0)])
         self.assertEqual(wrap_timeouts, [5.0])
-        self.assertEqual(tls_timeouts[0], 4.0)
-        self.assertTrue(len(tls_timeouts) >= 2 and all(t == 3.0 for t in tls_timeouts[1:]))
+        self.assertEqual(tls_timeouts[:2], [4.0, 3.0])
+        self.assertTrue(len(tls_timeouts) >= 3 and all(t == 2.0 for t in tls_timeouts[2:]))
         tls_sock.close.assert_called_once()
 
     def test_exhausted_deadline_between_addresses_stops_and_closes(self):
