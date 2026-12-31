@@ -50,11 +50,34 @@ def _reasoning_bytes(msg: Any) -> int:
     return total
 
 
-def _clean_message(msg: Any) -> dict:
+def _contains_key(value: object, api_key: str) -> bool:
+    return isinstance(value, str) and api_key in value
+
+
+def _check_arguments(arguments: str, api_key: str) -> None:
+    if _contains_key(arguments, api_key):
+        raise ModelError('MALFORMED_RESPONSE')
+    if '\\' not in arguments:
+        return
+    # Decode string literals independently so nesting and duplicate names
+    # cannot hide an echo. Argument validation stays with the tool handler.
+    end = 0
+    while (start := arguments.find('"', end)) != -1:
+        try:
+            value, end = json.decoder.scanstring(arguments, start + 1)
+        except ValueError:
+            return
+        if _contains_key(value, api_key):
+            raise ModelError('MALFORMED_RESPONSE')
+
+
+def _clean_message(msg: Any, api_key: Optional[str] = None) -> dict:
     if not isinstance(msg, dict):
         raise ModelError('MALFORMED_RESPONSE')
     content = msg.get('content')
     if content is not None and not isinstance(content, str):
+        raise ModelError('MALFORMED_RESPONSE')
+    if api_key and _contains_key(content, api_key):
         raise ModelError('MALFORMED_RESPONSE')
     out: dict = {'role': 'assistant', 'content': content}
     calls = msg.get('tool_calls')
@@ -70,6 +93,10 @@ def _clean_message(msg: Any) -> dict:
             if (not isinstance(cid, str) or not cid or len(cid) > 256 or not isinstance(fn, dict)
                     or not isinstance(fn.get('name'), str) or not isinstance(fn.get('arguments', ''), str)):
                 raise ModelError('MALFORMED_RESPONSE')
+            if api_key:
+                if _contains_key(cid, api_key) or _contains_key(fn['name'], api_key):
+                    raise ModelError('MALFORMED_RESPONSE')
+                _check_arguments(fn.get('arguments', ''), api_key)
             clean.append({'id': cid, 'type': 'function',
                           'function': {'name': fn['name'][:128], 'arguments': fn.get('arguments') or ''}})
         out['tool_calls'] = clean
@@ -258,6 +285,7 @@ class OpenAIChatTools:
 
     def __init__(self, profile: Profile, api_key: Optional[str]):
         self.profile = profile
+        self._echo_key = api_key if api_key and len(api_key) >= 8 else None
         headers = {'Authorization': 'Bearer ' + api_key} if api_key else {}
         self._transport = _JsonTransport(profile.base_url + '/chat/completions', headers)
 
@@ -274,10 +302,12 @@ class OpenAIChatTools:
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise ModelError('MALFORMED_RESPONSE')
         served = obj.get('model')
-        served = served[:200] if isinstance(served, str) and served else 'UNKNOWN'
         reason = choices[0].get('finish_reason')
+        if self._echo_key and (_contains_key(served, self._echo_key) or _contains_key(reason, self._echo_key)):
+            raise ModelError('MALFORMED_RESPONSE')
+        served = served[:200] if isinstance(served, str) and served else 'UNKNOWN'
         raw_message = choices[0].get('message')
-        return ModelReply(_clean_message(raw_message), served, _usage(obj.get('usage')),
+        return ModelReply(_clean_message(raw_message, self._echo_key), served, _usage(obj.get('usage')),
                           reason if isinstance(reason, str) else None, _reasoning_bytes(raw_message))
 
 
