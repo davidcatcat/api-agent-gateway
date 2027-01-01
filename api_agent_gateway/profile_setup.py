@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import secrets
 import sys
 from typing import Any, Callable, Mapping, Optional, TextIO
+from urllib.parse import urlsplit
 
 from .audit import is_int
 from .contract import (
@@ -17,6 +19,9 @@ from .contract import (
     POLICY_REFUSED,
     SCHEMA_VERSION,
     Refusal,
+    _loopback,
+    _private_or_link_local,
+    _valid_http_allow_host,
     parse_profile,
     read_json_file,
 )
@@ -132,6 +137,28 @@ def _resolve_auth_env(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -
     return raw
 
 
+def _http_hint(base_url: str, hosts: list[str]) -> str:
+    try:
+        parts = urlsplit(base_url)
+    except ValueError:
+        return ''
+    host = parts.hostname
+    if (parts.scheme != 'http' or not host or _loopback(host) or not _valid_http_allow_host(host)
+            or parts.username is not None or '?' in base_url or '#' in base_url):
+        return ''
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass  # VPN hostnames need no DNS lookup.
+    else:
+        if not _private_or_link_local(host):
+            return 'Plain HTTP to this IP address is refused. Use HTTPS.'
+    if host not in hosts:
+        return ('Plain HTTP is unencrypted. Use HTTPS or explicitly allow the VPN host '
+                'with --http-allow-host HOST (without the port).')
+    return ''
+
+
 def run_setup(
     args: argparse.Namespace,
     env: Mapping[str, str],
@@ -209,6 +236,8 @@ def run_setup(
             'max_length_retries': 2,
             'request_extra': {},
         }
+        if args.http_allow_hosts:
+            profile_entry['http_allow_hosts'] = args.http_allow_hosts
 
         if existing_doc is None:
             candidate_doc: dict[str, Any] = {
@@ -222,7 +251,14 @@ def run_setup(
             candidate_doc['profiles'] = updated_profiles
 
         # Validate with the existing parser before writing anything.
-        parse_profile(candidate_doc, profile_name)
+        try:
+            parse_profile(candidate_doc, profile_name)
+        except Refusal as exc:
+            if exc.code == 'PROFILE_INVALID':
+                hint = _http_hint(base_url, args.http_allow_hosts or [])
+                if hint:
+                    raise Refusal(exc.status, exc.code, f'{exc.message}: {hint}') from exc
+            raise
         _atomic_write_profiles(profiles_path, candidate_doc)
     except Refusal as exc:
         print(f'gw-agent setup: {exc.message}', file=err_stream)

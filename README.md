@@ -58,6 +58,7 @@ PYTHONDONTWRITEBYTECODE=1 python -B -m unittest discover -s tests
 
 ```
 gw-agent setup     [--profile <name>] [--adapter <format>] [--base-url <url>] \
+                   [--http-allow-host <host>]... \
                    [--model <name>] [--auth-env <ENV_VAR> | --no-auth-env] \
                    [--context-cap-tokens <n>] [--max-output-tokens <n>] \
                    [--allowed-data-classes <c1,c2>] [--replace]
@@ -256,7 +257,9 @@ Enabled invocations list screened command strings in start order in
 
 - **`base_url`:** HTTPS is required, except plain HTTP to a loopback host or
   to a host explicitly named in the profile's optional `http_allow_hosts`
-  list. Use `http_allow_hosts` only for company VPN endpoints: listed IP
+  list. For example, use `gw-agent setup --base-url http://10.23.45.67:8080/v1 --http-allow-host 10.23.45.67`.
+  Repeat `--http-allow-host` for each host, omitting the scheme and port.
+  Use `http_allow_hosts` only for company VPN endpoints. Listed IP
   addresses must be private or link-local, while listed hostnames are allowed
   for VPN DNS names. Plain HTTP traffic is unencrypted and can be observed or
   changed by parties able to reach the network path. Public IP addresses are

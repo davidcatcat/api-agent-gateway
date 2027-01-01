@@ -48,6 +48,54 @@ class SetupCommandTests(GatewayCase):
         self.assertEqual(parsed.context_cap_tokens, 65536)
         self.assertEqual(parsed.max_output_tokens, 4096)
 
+    def _setup_url(self, target, url, *options):
+        return self._run_setup([
+            '--profiles-file', target, '--profile', 'vpn',
+            '--adapter', 'openai-chat-tools', '--base-url', url,
+            '--model', 'example-model', '--no-auth-env',
+            '--context-cap-tokens', '65536', '--max-output-tokens', '4096',
+            '--allowed-data-classes', 'synthetic', *options,
+        ])
+
+    def test_http_allow_host_repeats_and_profile_parses(self):
+        target = os.path.join(self.tmp, 'vpn.json')
+        url = 'http://10.23.45.67:8080/v1'
+        code, _, err = self._setup_url(target, url, '--http-allow-host', '10.23.45.67',
+                                       '--http-allow-host', 'backup.example.invalid')
+        self.assertEqual(code, 0, err)
+        with open(target, encoding='utf-8') as fh:
+            doc = json.load(fh)
+        self.assertEqual(doc['profiles']['vpn']['http_allow_hosts'],
+                         ['10.23.45.67', 'backup.example.invalid'])
+        self.assertEqual(parse_profile(doc, 'vpn').base_url, url)
+
+    def test_unlisted_http_host_requires_explicit_option(self):
+        target = os.path.join(self.tmp, 'unlisted.json')
+        for options in ([], ['--http-allow-host', '10.23.45.68']):
+            with self.subTest(options=options):
+                code, _, err = self._setup_url(target, 'http://10.23.45.67/v1', *options)
+                self.assertNotEqual(code, 0)
+                self.assertIn('--http-allow-host', err)
+                self.assertIn('plain http is unencrypted', err.lower())
+                self.assertFalse(os.path.exists(target))
+
+    def test_public_http_ip_refused_even_when_listed(self):
+        target = os.path.join(self.tmp, 'public.json')
+        # TEST-NET-3 stands in for an address outside the permitted networks.
+        code, _, err = self._setup_url(target, 'http://203.0.113.42/v1',
+                                       '--http-allow-host', '203.0.113.42')
+        self.assertNotEqual(code, 0)
+        self.assertIn('PROFILE_INVALID', err)
+        self.assertNotIn('--http-allow-host', err)
+        self.assertFalse(os.path.exists(target))
+
+    def test_default_profile_omits_http_allow_hosts(self):
+        target = os.path.join(self.tmp, 'default.json')
+        code, _, err = self._setup_url(target, 'https://api.example.invalid/v1')
+        self.assertEqual(code, 0, err)
+        with open(target, encoding='utf-8') as fh:
+            self.assertNotIn('http_allow_hosts', json.load(fh)['profiles']['vpn'])
+
     def test_messages_by_flags_and_prompts(self):
         self._check_format('anthropic-messages')
 

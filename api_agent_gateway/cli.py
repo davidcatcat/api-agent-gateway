@@ -60,6 +60,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument('--profile')
     p.add_argument('--adapter', help='openai-chat-tools (default), anthropic-messages or gemini-generate-content')
     p.add_argument('--base-url')
+    p.add_argument('--http-allow-host', dest='http_allow_hosts', action='append', metavar='HOST',
+                   help='allow unencrypted plain HTTP to this VPN host (repeat for each host)')
     p.add_argument('--model')
     auth_group = p.add_mutually_exclusive_group()
     auth_group.add_argument('--auth-env')
