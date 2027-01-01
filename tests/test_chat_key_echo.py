@@ -52,6 +52,15 @@ class ChatEchoTests(unittest.TestCase):
                 self.assertNotIn(PHRASE, arguments)
                 self.assert_refused(reply(call))
 
+    def test_escaped_echo_after_first_literal(self):
+        for first in (r'"clear"', r'"bad\q"', '"two\nlines"', r'"bad\q\"quote\\"'):
+            with self.subTest(first=first):
+                arguments = '[' + first + r',"blue\u0020sky"]'
+                call = tool_call('finish')
+                call['function']['arguments'] = arguments
+                self.assertNotIn(PHRASE, arguments)
+                self.assert_refused(reply(call))
+
     def test_missing_and_short_keys(self):
         for phrase in (None, 'morning'):
             with self.subTest(phrase=phrase):
@@ -59,7 +68,9 @@ class ChatEchoTests(unittest.TestCase):
                 self.assertEqual(_call(reply(content=text), phrase).message['content'], text)
 
     def test_unrelated_arguments_pass_through(self):
-        for arguments in ('{"summary":"done"}', 'unfinished {'):
+        for arguments in ('{"summary":"done"}', 'unfinished {',
+                          r'["bad\q","clear\u0020day"]', '["two\nlines","clear\\u0020day"]',
+                          r'\"' * 120000):
             with self.subTest(arguments=arguments):
                 call = tool_call('finish')
                 call['function']['arguments'] = arguments
