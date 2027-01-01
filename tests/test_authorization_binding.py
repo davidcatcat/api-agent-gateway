@@ -93,3 +93,20 @@ class AuthorizationBindingTests(GatewayCase):
         for item in task['acceptance'] + task['findings']:
             self.assertNotIn(item, question)
         self.assertIn('Shell commands are not limited by the listed paths.', question)
+
+    def test_question_shows_profile_api_format(self):
+        question = self.authorize()
+        self.assertIn('API format:     ' + self.profile['adapter'], question)
+
+    def test_question_lists_extra_request_field_names_without_values(self):
+        self.write_profiles(request_extra={'zz_field': 'v-1', 'aa_field': 'v-2', 'beep\x1b[2J': 'v-3'})
+        question = self.authorize()
+        self.assertIn('Extra request fields: aa_field, beep\\x1b[2J, zz_field (names only; values are not shown)',
+                      question)
+        self.assertNotIn('beep\x1b[2J', question)
+        for value in ('v-1', 'v-2', 'v-3'):
+            self.assertNotIn(value, question)
+
+    def test_question_says_no_extra_request_fields_when_absent(self):
+        question = self.authorize()
+        self.assertIn('Extra request fields: none', question)
