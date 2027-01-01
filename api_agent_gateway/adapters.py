@@ -63,10 +63,19 @@ def _check_arguments(arguments: str, api_key: str) -> None:
     # cannot hide an echo. Argument validation stays with the tool handler.
     end = 0
     while (start := arguments.find('"', end)) != -1:
-        try:
-            value, end = json.decoder.scanstring(arguments, start + 1)
-        except ValueError:
+        # Pair quotes even for invalid escapes. Skip each backslash and its
+        # partner together so escaped quotes never start another scan.
+        end = start + 1
+        while end < len(arguments) and arguments[end] != '"':
+            end += 2 if arguments[end] == '\\' else 1
+        if end >= len(arguments):
             return
+        end += 1
+        # Keep decode error location calculations local to this literal.
+        try:
+            value, _ = json.decoder.scanstring(arguments[start:end], 1)
+        except ValueError:
+            continue
         if _contains_key(value, api_key):
             raise ModelError('MALFORMED_RESPONSE')
 
