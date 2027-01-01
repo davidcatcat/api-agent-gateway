@@ -127,16 +127,16 @@ reason why sending is allowed), then writes a fresh record and passes it with
 
 - `authorization_ref`: non-empty, at most 512 characters.
 - `checked_at`: UTC, at most 15 minutes old and at most 60 seconds in the future.
-- `scope_digest`: must equal the digest the gateway computes from this
-  task.json (see Sessions). A record issued for a different scope does not
-  authorize this one.
+- `scope_digest`: SHA-256 hex digest of the [canonical JSON](#canonical-json)
+  of the task's scope object (see [Sessions](#sessions)). A record issued for
+  a different scope does not authorize this one.
 - `task_id`, `egress_basis`, `data_class`, `profile`: must equal the task's
   values and the `--profile` in use.
 - `session_id`: `null` (or absent) for `run`; the session ID for `resume`.
 - `task_sha256` (optional): SHA-256 hex digest of the raw `task.json` file
   bytes.
-- `profile_sha256` (optional): SHA-256 hex digest of the canonical JSON of the
-  selected profile entry.
+- `profile_sha256` (optional): SHA-256 hex digest of the
+  [canonical JSON](#canonical-json) of the selected profile entry.
 
 A record without `task_sha256` or `profile_sha256` stays valid; if either
 field is present with a wrong value, it is refused with the same codes below.
@@ -144,6 +144,20 @@ A missing, malformed, stale or mismatched record is refused with
 `RUN_AUTHORIZATION_INVALID` on `run` and `SESSION_AUTHORIZATION_INVALID` on
 `resume` (exit 5). Without the flag at all, the CLI exits 2 (usage). The SHA-256
 of the record is bound in the audit header (`authorization_sha256`).
+
+### Canonical JSON
+
+Sort the keys of every object by Unicode code point, keeping array order.
+Use `,` between items and `:` between keys and values, with no extra
+whitespace. Escape non-ASCII characters as lowercase `\uXXXX` escapes
+(a UTF-16 surrogate pair for characters above U+FFFF). Encode the result
+as ASCII and hash those bytes without a trailing newline.
+
+For example, the gateway computes the following digest for an invented object.
+
+- Input: `{"fruit": "poire dorée", "count": 2}`
+- Canonical JSON: `{"count":2,"fruit":"poire dor\u00e9e"}`
+- SHA-256: `a43dcd0e2059b9704c50a15023ff84383d75060b4b44e323bfb71cde419adec3`
 
 ### `gw-agent authorize`
 
@@ -405,8 +419,9 @@ budgets. No fallback model is ever used.
   - the recorded HEAD;
   - the profile name and the profile digest;
   - the `task_id`;
-  - `scope_digest`, the SHA-256 of the canonical JSON of `read_paths`,
-    `write_paths`, `egress_basis`, `data_class` and `budgets`, plus
+  - `scope_digest`, the SHA-256 of the [canonical JSON](#canonical-json) of
+    an object containing `read_paths` and `write_paths` (each sorted with
+    duplicates removed), `egress_basis`, `data_class` and `budgets`, plus
     `"allow_commands": true` and `"allow_test_runs": true` each only when enabled.
 - **Resume checks.** `resume` checks all of the following before any provider
   call:
