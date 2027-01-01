@@ -50,15 +50,16 @@ class ServedModelTests(unittest.TestCase):
         self.assertIn(key, name)
         self.assertNotIn(key, name[:200])
         self.assertIn(key[:12], name[:200])
-        for adapter in (adapter_anthropic, adapter_gemini):
-            with self.subTest(adapter=adapter.name):
-                reply = (adapter_anthropic._reply if adapter is adapter_anthropic
-                         else adapter_gemini._reply)
-                with self.assertRaises(ModelError) as caught:
-                    if adapter is adapter_anthropic:
+        for label, reply in (
+                ('anthropic-messages', adapter_anthropic._reply),
+                ('gemini-generate-content', adapter_gemini._reply)):
+            with self.subTest(format=label):
+                if label == 'anthropic-messages':
+                    with self.assertRaises(ModelError) as caught:
                         reply({'model': name, 'stop_reason': 'end_turn',
                                'content': [{'type': 'text', 'text': 'Done.'}]}, key)
-                    else:
+                else:
+                    with self.assertRaises(ModelError) as caught:
                         reply({'modelVersion': name,
                                'candidates': [{'finishReason': 'STOP',
                                                'content': {'role': 'model',
@@ -67,11 +68,11 @@ class ServedModelTests(unittest.TestCase):
 
     def test_long_name_without_key_kept_under_two_hundred(self):
         name = 'a' * 300
-        for adapter in (adapter_anthropic, adapter_gemini):
-            with self.subTest(adapter=adapter.name):
-                reply = (adapter_anthropic._reply if adapter is adapter_anthropic
-                         else adapter_gemini._reply)
-                if adapter is adapter_anthropic:
+        for label, reply in (
+                ('anthropic-messages', adapter_anthropic._reply),
+                ('gemini-generate-content', adapter_gemini._reply)):
+            with self.subTest(format=label):
+                if label == 'anthropic-messages':
                     result = reply({'model': name, 'stop_reason': 'end_turn',
                                     'content': [{'type': 'text', 'text': 'Done.'}]}, None)
                 else:
