@@ -64,9 +64,9 @@ def _usage(raw: object) -> Optional[dict]:
 
 
 def _reply(obj: dict, api_key: Optional[str]) -> ModelReply:
-    served = obj.get('modelVersion')
-    served = served[:200] if isinstance(served, str) and served else 'UNKNOWN'
-    _check_strings(served, api_key)
+    model = obj.get('modelVersion')
+    served = model[:200] if isinstance(model, str) and model else 'UNKNOWN'
+    _check_strings(model, api_key)
     usage = _usage(obj.get('usageMetadata'))
     message = {'role': 'assistant', 'content': None}
     feedback = obj.get('promptFeedback', {})
