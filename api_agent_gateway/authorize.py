@@ -42,6 +42,9 @@ def _format_summary(task: Task, profile: Profile, session_id: Optional[str]) -> 
     read_paths = ', '.join(_sanitize_terminal_text(p) for p in task.read_paths) or '(none)'
     write_paths = ', '.join(_sanitize_terminal_text(p) for p in task.write_paths) or '(none)'
     budgets = ', '.join(f'{k}={v}' for k, v in sorted(task.budgets.items()))
+    extra_fields = sorted(profile.request_extra)
+    extra = (', '.join(_sanitize_terminal_text(k) for k in extra_fields) + ' (names only; values are not shown)'
+             if extra_fields else 'none')
     lines = [
         f'Mode:           {"resume" if session_id else "run"}',
         *( [f'Session ID:     {_sanitize_terminal_text(session_id)}'] if session_id else [] ),
@@ -63,6 +66,8 @@ def _format_summary(task: Task, profile: Profile, session_id: Optional[str]) -> 
         f'Profile:        {_sanitize_terminal_text(profile.name)}',
         f'Address:        {_sanitize_terminal_text(profile.base_url)}',
         f'Model:          {_sanitize_terminal_text(profile.model)}',
+        f'API format:     {_sanitize_terminal_text(profile.adapter)}',
+        f'Extra request fields: {extra}',
     ]
     return '\n'.join(lines) + '\n'
 
