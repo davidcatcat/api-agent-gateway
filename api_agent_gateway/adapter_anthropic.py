@@ -108,7 +108,7 @@ def _reply(obj: dict, api_key: Optional[str]) -> ModelReply:
         message['tool_calls'] = calls
     model = obj.get('model')
     served = model[:200] if isinstance(model, str) and model else 'UNKNOWN'
-    _check_strings([served, message['content']], api_key)
+    _check_strings([model, message['content']], api_key)
     return ModelReply(message, served, _usage(obj.get('usage')), reason, reasoning_bytes)
 
 

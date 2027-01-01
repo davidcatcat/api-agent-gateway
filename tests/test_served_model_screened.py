@@ -3,7 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from api_agent_gateway.adapters import OpenAIChatTools
+from api_agent_gateway import adapter_anthropic, adapter_gemini
+from api_agent_gateway.adapters import ModelError, OpenAIChatTools
 from api_agent_gateway.agent import AgentLoop, new_history
 from api_agent_gateway.screen import PLACEHOLDER, Screener
 
@@ -41,3 +42,42 @@ class ServedModelTests(unittest.TestCase):
                 self.assertEqual(record.args, ('model_call',))
                 self.assertEqual(record.kwargs['served_model'], expected)
                 self.assertEqual(record.kwargs['redactions'], 0)
+
+    def test_key_across_cut_is_refused_in_both_formats(self):
+        # Labelled synthetic stand-ins; the real check never sees a real key.
+        key = 'plain phrase' * 25
+        name = 'of words ' * 19 + key
+        self.assertIn(key, name)
+        self.assertNotIn(key, name[:200])
+        self.assertIn(key[:12], name[:200])
+        for label, reply in (
+                ('anthropic-messages', adapter_anthropic._reply),
+                ('gemini-generate-content', adapter_gemini._reply)):
+            with self.subTest(format=label):
+                if label == 'anthropic-messages':
+                    with self.assertRaises(ModelError) as caught:
+                        reply({'model': name, 'stop_reason': 'end_turn',
+                               'content': [{'type': 'text', 'text': 'Done.'}]}, key)
+                else:
+                    with self.assertRaises(ModelError) as caught:
+                        reply({'modelVersion': name,
+                               'candidates': [{'finishReason': 'STOP',
+                                               'content': {'role': 'model',
+                                                           'parts': [{'text': 'Done.'}]}}]}, key)
+                self.assertEqual(caught.exception.code, 'MALFORMED_RESPONSE')
+
+    def test_long_name_without_key_kept_under_two_hundred(self):
+        name = 'a' * 300
+        for label, reply in (
+                ('anthropic-messages', adapter_anthropic._reply),
+                ('gemini-generate-content', adapter_gemini._reply)):
+            with self.subTest(format=label):
+                if label == 'anthropic-messages':
+                    result = reply({'model': name, 'stop_reason': 'end_turn',
+                                    'content': [{'type': 'text', 'text': 'Done.'}]}, None)
+                else:
+                    result = reply({'modelVersion': name,
+                                    'candidates': [{'finishReason': 'STOP',
+                                                    'content': {'role': 'model',
+                                                                'parts': [{'text': 'Done.'}]}}]}, None)
+                self.assertEqual(len(result.served_model), 200)
