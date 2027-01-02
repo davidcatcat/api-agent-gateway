@@ -545,3 +545,10 @@ budgets. No fallback model is ever used.
   directory. The re-verification detects this and ends the run with
   `CONFINEMENT_VIOLATION`, but does not undo it. The standard file tools
   cannot rename directories. An enabled shell can.
+
+## Contributing, security and changelog
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) — how to report a problem, propose a
+  change, and run the offline tests.
+- [SECURITY.md](SECURITY.md) — how to report a security problem privately.
+- [CHANGELOG.md](CHANGELOG.md) — release history and unreleased changes.
